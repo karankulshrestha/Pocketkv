@@ -2,52 +2,59 @@
   <img src="media/PocketKV_logo.png" alt="PocketKV" width="480">
 </h1>
 
-<h2 align="center">SSD-backed KV caching for local Qwen inference</h2>
+<p align="center">
+  <a href="#run-it-locally">Quick start</a> &nbsp;&nbsp;
+  <a href="#python-api">Python API</a> &nbsp;&nbsp;
+  <a href="#benchmark">Benchmark</a> &nbsp;&nbsp;
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-**Research preview · Apache 2.0 · Python 3.11+ · NVIDIA CUDA · Windows / Linux / WSL2**
+**PocketKV lets you use part of your SSD as memory for long prompts.**
+When you run Qwen locally, the model keeps a record of the tokens it has
+already processed. That record, called the KV cache, grows with every token.
+PocketKV keeps the model weights on your GPU and moves older cache blocks to
+your SSD.
 
-**PocketKV** gives you more room for long documents, source code and chat
-history when running an LLM locally. It keeps the model weights on your GPU
-and moves older parts of the KV cache to your SSD as the context grows.
+We tried it on an **8 GB RTX 4060 Laptop GPU**. With a 15,696-token prompt,
+the KV cache took up **116 MiB of VRAM instead of 451 MiB**. The trade-off
+was speed. If your whole cache already fits on the GPU, keep it there.
 
 > [!NOTE]
-> PocketKV currently supports only Qwen2-based models. We’ve tested **Qwen2.5-1.5B-Instruct**.
-> Other full-attention Qwen2 checkpoints are experimental. We plan to add support for more model families in future releases.
+> This research preview supports Qwen2-based models only. We’ve tested
+> **Qwen2.5-1.5B-Instruct**. Other full-attention Qwen2 checkpoints are
+> experimental. We plan to support more model families in future releases.
 
-On an **8 GB RTX 4060 Laptop GPU** with 15,696 tokens of context, PocketKV
-cut GPU memory for the KV cache by **74.3%**, from 451 MiB to 116 MiB.
-All 48 generated tokens matched the sparse GPU baseline.
+## See it in action
 
-[Try it on your GPU](#run-it-locally) · [Python API](#python-api) · [Benchmarks](#benchmark) · [Contribute](CONTRIBUTING.md)
+Here’s a shorter run with the same 7,824-token prompt in both modes.
+We ran Qwen once with the entire cache on the GPU, then again with older
+blocks on the SSD. Both runs produced the same 12 tokens.
 
-## Watch the short comparison
+![PocketKV comparison. GPU KV storage falls from 226.08 to 115.94 MiB and decode speed falls from 31.3 to 21.1 tokens per second.](media/pocketkv-8k.gif)
 
-[![Watch the 13-second comparison. GPU KV storage dropped from 226.08 to 115.94 MiB. Decode dropped from 31.3 to 21.1 tokens per second.](media/pocketkv-8k.png)](media/pocketkv-8k.mp4)
+The KV cache used **48.7% less VRAM**. Peak memory use across all of PyTorch
+fell by **5.9%** because the model weights stayed on the GPU.
 
-**[Play or download the MP4](media/pocketkv-8k.mp4)** · [Raw measurements](analysis/results/short-8k.json) · [Recorded timing](analysis/results/short-8k-timing.json)
-
-The video replays measured request timings with model loading omitted. On one
-7,824-token prompt, both modes generated the same 12 tokens. On-demand SSD
-reads saved **48.7% of GPU KV storage** and **5.9% of peak PyTorch allocation**.
-Decode was slower. This short run checks that offloading works. Use repeated
-runs with longer outputs before comparing performance on your own machine.
+The [13-second video](media/pocketkv-8k.mp4) replays the [recorded timings](analysis/results/short-8k-timing.json)
+with model loading left out. You can [inspect the raw results](analysis/results/short-8k.json)
+or [try the same comparison on your GPU](#compare-on-your-gpu).
 
 ## Run it locally
 
-The Python package and command are both named `pocketkv`.
-Install from this checkout in a fresh Python 3.12 environment.
+You’ll need Python 3.11 or newer, an SSD and an NVIDIA GPU with native BF16
+support. The model weights still need to fit in VRAM. Inference requires
+CUDA. You can run the [simulator](pocketkv/sim/) on a CPU.
 
-| Component | Supported path |
-| --- | --- |
-| Model | Qwen/Qwen2.5-1.5B-Instruct, BF16, greedy decoding. Other full-attention Qwen2 checkpoints are experimental. |
-| GPU | NVIDIA CUDA with native BF16. Verified on an RTX 4060 Laptop GPU with 8 GB. Weights must fit on the GPU. |
-| Windows | MSVC x64 C++ build tools and Windows SDK. The overlapped reader compiles on first use. |
-| Linux and WSL2 | Python workers and a local SSD filesystem with `O_DIRECT`. Keep the cache under the Linux home directory in WSL2. |
-| Optional Linux reader | For `--backend uring`, install g++, Python headers and liburing-dev on a system with io_uring enabled. |
+- **Windows** users need the MSVC x64 C++ build tools and Windows SDK.
+  PocketKV compiles the native reader the first time you use it.
+- **Linux and WSL2** use Python workers by default. Choose a local filesystem
+  that supports `O_DIRECT`. On WSL2, keep the cache in your Linux home directory.
 
-The commands below use the CUDA 12.8 build tested here. Select a compatible
-PyTorch build for your driver and GPU. CPU-only inference, Apple Silicon and
-ROCm are outside the tested engine. The simulator runs on CPU.
+### Install PocketKV
+
+Open a terminal in the repository root and activate a fresh Python environment.
+We used Python 3.12 and the CUDA 12.8 build of PyTorch. If your GPU or driver
+needs a different CUDA build, adjust the first command.
 
 ```sh
 python -m pip install torch==2.11.0+cu128 --index-url https://download.pytorch.org/whl/cu128
@@ -55,25 +62,36 @@ python -m pip install -c constraints.txt .
 pocketkv doctor
 ```
 
-`doctor` checks CUDA, native BF16, available VRAM and a 4 KiB storage
-round-trip. It doesn't download a model. Run `pocketkv doctor --backend uring`
-to check the optional Linux reader. If the CLI is outside your PATH, use
-`python -m pocketkv` in place of `pocketkv`.
+`pocketkv doctor` checks CUDA, BF16 support and free VRAM, then writes and
+reads a 4 KiB test file. It doesn’t download the model. If your shell can’t
+find `pocketkv`, try `python -m pocketkv doctor`.
 
-The first generation downloads about 3 GB of model weights. Start small.
+For the optional `io_uring` reader on Linux or WSL2, install g++, Python
+headers and `liburing-dev`. Run `pocketkv doctor --backend uring` to check
+that your system allows it.
+
+### Ask your first question
+
+The first time you generate text, PocketKV downloads about 3 GB of model
+weights from Hugging Face. Future runs reuse the local copy.
 
 ```sh
 pocketkv generate --prompt "Why is the sky blue?" --max-new-tokens 32
+```
+
+You can also ask about a text file or start a conversation.
+
+```sh
 pocketkv generate --file notes.txt --prompt "List the decisions in these notes."
 pocketkv chat
 ```
 
-Chat retains the conversation in memory and recomputes its prompt each turn.
-Use `/reset` to clear history and `/exit` to quit. The default text interface
-uses an 8,192-token context including the answer, a 2,048-token cache quota
-per layer, and on-demand reads. Add `--prefetch` for experimental adaptive
-prediction. Install `python -m pip install -c constraints.txt ".[cuda]"` for
-the optional CUDA predictor on the tested CUDA stack.
+Chat keeps your history in memory and processes it again with each question.
+Type `/reset` to clear the conversation or `/exit` to quit.
+
+By default, the prompt and answer share an 8,192-token limit. PocketKV
+reserves 2,048 tokens per layer for older blocks and reads them on demand.
+Use `--prefetch` to try reading blocks ahead of time.
 
 ### Python API
 
@@ -84,11 +102,13 @@ with PocketKV.from_pretrained(max_context=8192, cache_tokens=2048) as model:
     print(model.generate("Explain how a KV cache works.", max_new_tokens=64))
 ```
 
-Each call starts a new request. Use one engine per caller and close it before
-opening another on a small GPU. Set `cache_dir` in Python or `--cache-dir` in
-the CLI to an existing directory on the desired SSD. Temporary KV files are
-removed on normal exit. Avoid sharing cache files because they contain
-prompt-derived data.
+Each `generate()` call starts a fresh request. You can reuse the same model
+for several prompts inside the `with` block. When you leave the block,
+PocketKV closes the engine and removes its temporary cache.
+
+To use another SSD, point `cache_dir` in Python or `--cache-dir` on the
+command line at an existing directory. Keep cache files private because
+they contain data derived from your prompts.
 
 ### Compare on your GPU
 
@@ -96,52 +116,55 @@ prompt-derived data.
 pocketkv benchmark --context 8192 --steps 12 --configs vram ondemand --out runs/smoke.json
 ```
 
-Add `--backend uring` on WSL2 to match the video. The benchmark uses a
-4,096-token quota by default. Check `identical_to_vram` on the SSD row.
-Mismatches produce a nonzero exit. If the reference won't fit, use
-`--configs ondemand` alone. Agreement then reads `null`.
+On WSL2, add `--backend uring` to match the demo. The benchmark uses a
+4,096-token quota per layer. Open `runs/smoke.json` and look for
+`"identical_to_vram": true` in the `ondemand` result. If the outputs differ,
+the command exits with an error.
+
+If the full cache won’t fit on your GPU, use `--configs ondemand` alone.
+The comparison field will be `null` because there’s no reference run.
 
 The benchmark removes temporary storage when it exits. Use `--kv-path` with
 a new filename to choose another drive and `--keep-cache` to retain that file.
 Only use `--overwrite --keep-cache` on a dedicated disposable KV file.
 The JSON output replaces the file named by `--out`.
 
-See [troubleshooting and limitations](docs/local-gpus.md) for setup problems
-and [how to report your GPU results](CONTRIBUTING.md) to help expand coverage.
+If you run into trouble, check the [local GPU guide](docs/local-gpus.md).
 
 ## Benchmark
 
-Qwen2.5-1.5B-Instruct · BF16 · batch size 1 · WSL2 · native `io_uring` reads
+For the longer test, we hid a number in 15,696 tokens of text and asked
+Qwen2.5-1.5B-Instruct to find it. We ran one request at a time in BF16
+on WSL2, using the native `io_uring` reader for SSD reads.
 
-The trade-off is speed. With the full cache in VRAM, Qwen generated
-**32.8 tokens/s**. Reading blocks from SSD on demand brought that down to
-**15.7 tokens/s**. If the full context already fits comfortably in VRAM,
-keep the cache there.
+Moving older blocks to the SSD cut GPU KV storage by **74.3%**. With the
+whole cache on the GPU, Qwen generated **32.8 tokens/s**. With on-demand
+SSD reads, it generated **15.7 tokens/s**.
 
 ![GPU KV storage fell from 451.06 to 115.94 MiB. Peak PyTorch allocation fell from 3,568.78 to 3,182.98 MiB. Decode rates were 32.8 tokens/s in VRAM, 15.7 on demand, 17.8 adaptive, 12.8 fixed 1A and 12.7 fixed 2M.](media/benchmark-16k.svg)
 
-Each mode used the same needle-in-a-haystack test (`niah_single`, seed 0,
-16K context target). The SSD cache budget was 4,096 tokens per layer.
-Decode timings exclude prefill, SSD writes and the first two decode steps.
+Across the whole model, peak PyTorch allocation fell by **386 MiB (10.8%)**.
+The weights stay on the GPU, and longer prompts need more space for the
+block index and the initial pass over the text.
 
-**Memory.** Peak PyTorch allocation fell by **386 MiB (10.8%)**. The model weights
-still occupy VRAM, and the block index and prefill workspace grow with
-context length.
+All four SSD modes produced the same 48 tokens as the GPU reference.
+We also [checked the logits](analysis/results/wsl-verification.json) and
+found a bit-for-bit match at every step. Both runs used sparse attention.
+Switching to dense attention can change the answer.
 
-**Prefetch.** Both fixed predictors slowed decoding. Adaptive mode turned
-prefetch off after three trial steps and left 77 reads unused, down from
-4,324 with fixed 1A. It spent most of the run reading on demand, so the
-17.8 tokens/s result tells us little about the benefit of prefetching.
+Did prefetching help? Both fixed predictors slowed decoding. Adaptive mode
+switched itself off after three trials. It left 77 reads unused, compared
+with 4,324 for fixed 1A. Since it spent most of the run reading on demand,
+we can’t credit prefetching for the higher rate of 17.8 tokens/s.
 
-**Output.** All four SSD modes matched the sparse VRAM reference on all 48
-tokens. A separate check found bit-for-bit identical logits at every step.
-Both sides used sparse attention. Dense attention may give different results.
-
-[Benchmark data](analysis/results/wsl-16k.json) ·
-[Verification data](analysis/results/wsl-verification.json) ·
-[Windows results, earlier 30K run and methodology](analysis/README.md)
+You can review the [raw measurements](analysis/results/wsl-16k.json) or
+read about the [Windows tests and earlier 30K run](analysis/README.md).
 
 ### Reproduce the 16K run
+
+We used `niah_single` with seed 0, a 16K context target and a 4,096-token
+quota per layer. Decode timings exclude prefill, SSD writes and the first
+two decode steps. Run the commands from the repository root.
 
 On Linux or WSL2, use the native reader for both timing and verification.
 
@@ -163,15 +186,16 @@ for offline CPU tests and hardware-specific verification.
 
 ## How the cache works
 
-During prefill, [the engine](pocketkv/store/engine.py) processes one layer
-at a time and writes older KV blocks to SSD. It keeps the first four blocks,
-the last four full blocks and the current partial block on the GPU.
+PocketKV splits the cache into blocks of 16 tokens. When you send a prompt,
+[the engine](pocketkv/store/engine.py) processes one layer at a time. It
+keeps the first four blocks, the last four full blocks and any unfinished
+block on the GPU. It writes the rest to the SSD.
 
-During decoding, [the block index](pocketkv/index/quest.py) uses the
-minimum and maximum key values in each block to rank the history. Each
-layer selects up to 128 blocks of 16 tokens each. The engine reads missing
-blocks into a shared GPU cache. Prefetch changes when a read starts.
-The layer still makes its own final selection.
+As Qwen generates each token, [the block index](pocketkv/index/quest.py)
+uses each block’s minimum and maximum key values to rank older blocks.
+Each layer picks up to 128 of them. PocketKV fetches any missing blocks
+into a shared GPU cache. Prefetching can start a read early, but each layer
+still decides which blocks to use.
 
 | Mode | How it reads older blocks |
 | --- | --- |
@@ -184,9 +208,11 @@ The layer still makes its own final selection.
 `--quota` sets the GPU cache budget in tokens per layer per request. Use a
 multiple of 16 with at least 2,048 tokens for the default block settings.
 
-`--prefetch-limit` caps speculative reads per layer per request. It defaults
-to eight. Set it to zero to disable prefetching, or use `--torch-predictor`
-to run the predictor without the fused CUDA kernel.
+In the benchmark, `--prefetch-limit` caps speculative reads per layer per
+request. It defaults to eight. Set it to zero to disable prefetching.
+To try the fused CUDA predictor on the tested setup, install
+`python -m pip install -c constraints.txt ".[cuda]"`. Use `--torch-predictor`
+to run the benchmark with the PyTorch implementation.
 
 <details>
 <summary>Build the native reader manually</summary>
@@ -223,11 +249,19 @@ selections. The charts above use measurements from the live engine.
 
 </details>
 
-## Research and community
+## Contributing
+
+If you try PocketKV on another GPU, we’d like to hear how it went. A short
+benchmark or a setup error can help the next person with the same hardware.
+The [contribution guide](CONTRIBUTING.md) explains what to include in a
+hardware report and how to submit a fix. Please follow the
+[security reporting guide](SECURITY.md) for sensitive issues.
+
+## Research and license
 
 The design draws on MFlashKV, Quest, Janus and SolidAttention. Evaluation uses
 locally generated RULER-style tasks. [Analysis](analysis/README.md) separates
 replay estimates, measured performance and output quality.
 
-See [contributing](CONTRIBUTING.md), [security reporting](SECURITY.md) and
-the [Apache 2.0 license](LICENSE). Model weights are downloaded separately.
+PocketKV is available under the [Apache 2.0 license](LICENSE).
+Model weights are downloaded separately.
