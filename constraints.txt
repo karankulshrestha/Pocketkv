@@ -1,0 +1,4 @@
+# Tested versions. Choose a CPU or CUDA PyTorch index before installing this project.
+torch==2.11.0
+transformers==5.27.1
+setuptools>=77,<82

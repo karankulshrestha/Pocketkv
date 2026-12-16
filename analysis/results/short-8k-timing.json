@@ -1,0 +1,26 @@
+[
+  [
+    1.874,
+    "Loading PocketKV"
+  ],
+  [
+    12.198,
+    "vram start"
+  ],
+  [
+    14.248,
+    "vram end"
+  ],
+  [
+    14.249,
+    "ondemand start"
+  ],
+  [
+    16.086,
+    "ondemand end"
+  ],
+  [
+    16.118,
+    "Comparison complete"
+  ]
+]

@@ -1,0 +1,70 @@
+"""Single-user text generation with a temporary SSD cache."""
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import torch
+from transformers import AutoTokenizer
+
+from pocketkv import DEFAULT_MODEL
+from pocketkv.index.quest import SparseConfig
+from pocketkv.runtime import require_gpu
+from pocketkv.store.engine import OffloadedQwen2
+from pocketkv.store.native import DEFAULT_BACKEND, NATIVE_BACKEND
+
+
+class PocketKV:
+    """Own one model and reuse its allocations for independent greedy requests."""
+
+    @classmethod
+    def from_pretrained(cls, model_id=DEFAULT_MODEL, **kwargs):
+        return cls(model_id, **kwargs)
+
+    def __init__(self, model_id=DEFAULT_MODEL, *, max_context=8192, cache_tokens=2048,
+                 cache_dir=None, backend="auto", prefetch=False):
+        backend = DEFAULT_BACKEND if backend == "auto" else backend
+        if backend not in (DEFAULT_BACKEND, NATIVE_BACKEND):
+            raise ValueError(f"Unsupported backend for this OS. Try {DEFAULT_BACKEND}.")
+        if cache_tokens < 2048 or cache_tokens % 16:
+            raise ValueError("cache_tokens must be a multiple of 16 and at least 2048")
+        if max_context < 16:
+            raise ValueError("max_context must be at least 16")
+        require_gpu()
+        self.tokenizer = AutoTokenizer.from_pretrained(model_id)
+        root = Path(cache_dir).expanduser() if cache_dir else Path.home()
+        with ExitStack() as stack:
+            tmp = stack.enter_context(TemporaryDirectory(prefix="pocketkv-", dir=root))
+            self.engine = OffloadedQwen2(
+                model_id, max_len=max_context, sparse=SparseConfig(), quota_tokens=cache_tokens,
+                kv_path=str(Path(tmp) / "kv.bin"), backend=backend,
+                prefetch="auto" if prefetch else None, prefetch_limit=8 if prefetch else 0,
+            )
+            stack.callback(self.engine.close)
+            self._resources = stack.pop_all()
+
+    def generate(self, prompt: str, max_new_tokens: int = 64) -> str:
+        """Return only the assistant's response. Each call starts a new request."""
+        return self.generate_messages([{"role": "user", "content": prompt}], max_new_tokens)
+
+    def generate_messages(self, messages, max_new_tokens: int = 64) -> str:
+        if self.engine is None:
+            raise RuntimeError("PocketKV is closed")
+        text = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        ids = self.tokenizer.encode(text, add_special_tokens=False)
+        stop = self.engine.hf.generation_config.eos_token_id
+        eos = list(stop) if isinstance(stop, (tuple, list)) else [stop]
+        eos.append(self.tokenizer.eos_token_id)
+        tokens = self.engine.generate(torch.tensor([ids], device=self.engine.device), max_new_tokens, eos)
+        return self.tokenizer.decode(tokens[0].tolist(), skip_special_tokens=True).strip()
+
+    def close(self):
+        try:
+            self._resources.close()
+        finally:
+            self.engine = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="856" height="448" viewBox="0 0 856 448" role="img" aria-labelledby="title desc">
+  <title id="title">PocketKV memory and decode speed on an RTX 4060 Laptop GPU</title>
+  <desc id="desc">WSL2, Qwen2.5-1.5B-Instruct, 15,696 tokens of context. Each bar starts at zero. Memory bars use a separate scale for each metric. The lower bars show decode throughput.</desc>
+  <!-- Source: analysis/results/wsl-16k.json -->
+  <style>
+    text { font: 17px 'Segoe UI', Arial, sans-serif; fill: #242b34 }
+    .head { font-weight: 600 }
+    .value { font-variant-numeric: tabular-nums; font-weight: 600 }
+    .panel { fill: #f7f8fa }
+    .rule { stroke: #d5dbe1 }
+    .gpu { fill: #364658 }
+    .ssd { fill: #df501c }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #edf1f6 }
+      .panel { fill: #161b22 }
+      .rule { stroke: #363e49 }
+      .gpu { fill: #afc1d4 }
+      .ssd { fill: #ff824c }
+    }
+  </style>
+  <rect width="856" height="171" rx="12" class="panel"/>
+  <g>
+    <text x="26" y="38" class="head">Storage</text>
+    <text x="195" y="38" class="head">KV cache on GPU</text>
+    <text x="524" y="38" class="head">Peak PyTorch allocation</text>
+    <path class="rule" d="M26 57H830"/>
+    <text x="26" y="95">VRAM</text>
+    <rect class="gpu" x="195" y="80" width="174.00" height="18" rx="3"/>
+    <text x="475" y="95" class="value" text-anchor="end">451.06 MiB</text>
+    <rect class="gpu" x="524" y="80" width="174.00" height="18" rx="3"/>
+    <text x="830" y="95" class="value" text-anchor="end">3,568.78 MiB</text>
+    <text x="26" y="136">SSD (all modes)</text>
+    <rect class="ssd" x="195" y="121" width="44.72" height="18" rx="3"/>
+    <text x="475" y="136" class="value" text-anchor="end">115.94 MiB</text>
+    <rect class="ssd" x="524" y="121" width="155.19" height="18" rx="3"/>
+    <text x="830" y="136" class="value" text-anchor="end">3,182.98 MiB</text>
+  </g>
+  <g transform="translate(0 12)">
+    <rect y="171" width="856" height="265" rx="12" class="panel"/>
+    <text x="26" y="207" class="head">Mode</text>
+    <text x="195" y="207" class="head">Decode throughput</text>
+    <text x="687" y="207" class="head" text-anchor="end">Tokens/s</text>
+    <text x="830" y="207" class="head" text-anchor="end">Mean ms/step</text>
+    <path class="rule" d="M26 222H830"/>
+    <text x="26" y="250">VRAM</text>
+    <rect class="gpu" x="195" y="235" width="384.00" height="18" rx="3"/>
+    <text x="687" y="250" class="value" text-anchor="end">32.8</text>
+    <text x="830" y="250" class="value" text-anchor="end">30.48</text>
+    <text x="26" y="291">SSD on demand</text>
+    <rect class="ssd" x="195" y="276" width="183.80" height="18" rx="3"/>
+    <text x="687" y="291" class="value" text-anchor="end">15.7</text>
+    <text x="830" y="291" class="value" text-anchor="end">63.75</text>
+    <text x="26" y="332">SSD adaptive</text>
+    <rect class="ssd" x="195" y="317" width="208.39" height="18" rx="3"/>
+    <text x="687" y="332" class="value" text-anchor="end">17.8</text>
+    <text x="830" y="332" class="value" text-anchor="end">56.17</text>
+    <text x="26" y="373">SSD fixed 1A</text>
+    <rect class="ssd" x="195" y="358" width="149.85" height="18" rx="3"/>
+    <text x="687" y="373" class="value" text-anchor="end">12.8</text>
+    <text x="830" y="373" class="value" text-anchor="end">77.85</text>
+    <text x="26" y="414">SSD fixed 2M</text>
+    <rect class="ssd" x="195" y="399" width="148.68" height="18" rx="3"/>
+    <text x="687" y="414" class="value" text-anchor="end">12.7</text>
+    <text x="830" y="414" class="value" text-anchor="end">79.02</text>
+  </g>
+</svg>

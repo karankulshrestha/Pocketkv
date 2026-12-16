@@ -1,0 +1,37 @@
+[project]
+name = "pocketkv"
+version = "0.1.0"
+description = "Per-layer adaptive lookahead for training-free SSD KV offloading on consumer GPUs"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "torch>=2.11,<3",
+    "transformers>=5.27.1,<6",
+    "numpy",
+    "setuptools>=77,<82; sys_platform == 'win32'",
+]
+
+[project.scripts]
+pocketkv = "pocketkv.cli:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["pocketkv*"]
+
+[tool.setuptools.package-data]
+"pocketkv.store" = ["uring.cpp", "overlapped.cpp", "cache.hpp", "predict.cu"]
+
+[project.optional-dependencies]
+cuda = ["cuda-bindings>=12.9,<13"]
+test = ["pytest"]
+plot = ["matplotlib"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = ["gpu: needs CUDA and downloads Qwen2.5-1.5B-Instruct"]

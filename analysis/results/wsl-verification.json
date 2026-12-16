@@ -1,0 +1,116 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "torch": "2.11.0+cu128",
+  "transformers": "5.27.1",
+  "prompt_tokens": 15696,
+  "backend": "uring",
+  "prefetch_limit": 8,
+  "runs": {
+    "vram": {
+      "matched_tokens": 48,
+      "equal_logit_bits": true,
+      "logits_shape": [
+        48,
+        1,
+        151936
+      ],
+      "hits": 0,
+      "corrective": 0,
+      "prefetch_reads": 0,
+      "prefetch_hits": 0,
+      "prefetch_late": 0,
+      "evicted_unused": 0,
+      "h2d_blocks": 0,
+      "early_h2d_blocks": 0,
+      "early_h2d_hits": 0
+    },
+    "ondemand": {
+      "matched_tokens": 48,
+      "equal_logit_bits": true,
+      "logits_shape": [
+        48,
+        1,
+        151936
+      ],
+      "hits": 141055,
+      "corrective": 27393,
+      "prefetch_reads": 0,
+      "prefetch_hits": 0,
+      "prefetch_late": 0,
+      "evicted_unused": 0,
+      "h2d_blocks": 27393,
+      "early_h2d_blocks": 0,
+      "early_h2d_hits": 0
+    },
+    "auto": {
+      "matched_tokens": 48,
+      "equal_logit_bits": true,
+      "logits_shape": [
+        48,
+        1,
+        151936
+      ],
+      "eligible_selections": 8832,
+      "predictions": 4416,
+      "overlap": 4025,
+      "issued": 237,
+      "issued_needed_same_step": 160,
+      "hits": 141055,
+      "corrective": 27233,
+      "prefetch_reads": 237,
+      "prefetch_hits": 160,
+      "prefetch_late": 0,
+      "evicted_unused": 77,
+      "h2d_blocks": 27393,
+      "early_h2d_blocks": 237,
+      "early_h2d_hits": 160
+    },
+    "1Ax1": {
+      "matched_tokens": 48,
+      "equal_logit_bits": true,
+      "logits_shape": [
+        48,
+        1,
+        151936
+      ],
+      "eligible_selections": 162432,
+      "predictions": 162432,
+      "overlap": 119852,
+      "issued": 9830,
+      "issued_needed_same_step": 5506,
+      "hits": 141055,
+      "corrective": 21887,
+      "prefetch_reads": 9830,
+      "prefetch_hits": 5506,
+      "prefetch_late": 0,
+      "evicted_unused": 4324,
+      "h2d_blocks": 27393,
+      "early_h2d_blocks": 9814,
+      "early_h2d_hits": 5503
+    },
+    "2Mx1": {
+      "matched_tokens": 48,
+      "equal_logit_bits": true,
+      "logits_shape": [
+        48,
+        1,
+        151936
+      ],
+      "eligible_selections": 156416,
+      "predictions": 156416,
+      "overlap": 112013,
+      "issued": 9500,
+      "issued_needed_same_step": 4661,
+      "hits": 141055,
+      "corrective": 22732,
+      "prefetch_reads": 9500,
+      "prefetch_hits": 4661,
+      "prefetch_late": 0,
+      "evicted_unused": 4839,
+      "h2d_blocks": 27393,
+      "early_h2d_blocks": 9492,
+      "early_h2d_hits": 4656
+    }
+  }
+}
