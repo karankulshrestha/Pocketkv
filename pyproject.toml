@@ -1,6 +1,6 @@
 [project]
 name = "pocketkv"
-version = "0.3.0"
+version = "0.1.0"
 description = "Per-layer adaptive lookahead for training-free SSD KV offloading on consumer GPUs"
 readme = "README.md"
 license = "Apache-2.0"

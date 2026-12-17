@@ -15,9 +15,10 @@ already processed. That record, called the KV cache, grows with every token.
 PocketKV keeps the model weights on your GPU and moves older cache blocks to
 your SSD.
 
-We tried it on an **8 GB RTX 4060 Laptop GPU**. With a 15,696-token prompt,
-the KV cache took up **116 MiB of VRAM instead of 451 MiB**. The trade-off
-was speed. If your whole cache already fits on the GPU, keep it there.
+We tried it on an **8 GB RTX 4060 Laptop GPU** with prompts of about
+**32K tokens**. The KV cache took up **262 MiB of VRAM instead of 896 MiB**.
+The trade-off was speed. If your whole cache already fits on the GPU, keep
+it there.
 
 > [!NOTE]
 > This research preview supports Qwen2-based models only. We’ve tested
@@ -217,8 +218,41 @@ If you run into trouble, check the [local GPU guide](docs/local-gpus.md).
 
 ## Benchmark
 
-For the longer test, we hid a number in 15,696 tokens of text and asked
-Qwen2.5-1.5B-Instruct to find it. We ran one request at a time in BF16
+All benchmarks use Qwen2.5-1.5B-Instruct on an 8 GB RTX 4060 Laptop GPU.
+
+### 32K prompts
+
+| Mode | Prompts | KV cache on the GPU | Tokens/s |
+| --- | ---: | ---: | ---: |
+| Everything on the GPU | 7 | 896 MiB | 38 to 43 |
+| SSD with `--verify` | 7 | **262 MiB** | 15 to 24 |
+| SSD with `--adaptive-blocks --coverage 0.70` | 1 | 228 MiB | 11.0 and 13.5 |
+| SSD with a fixed 512 blocks | 1 | 228 MiB | 7.2 and 8.2 |
+
+The last two rows come from a separate test that ran each mode twice. We
+haven't timed adaptive mode at its default coverage of 0.80.
+
+Verified mode used **71% less VRAM** for the KV cache. Peak memory across all
+of PyTorch fell by about **13%** because the model weights stay on the GPU.
+
+We also checked the answers. Each prompt hides a chain of five variables
+that share one value, and the model has to name all five.
+
+| Mode | Fully correct |
+| --- | ---: |
+| Fixed 512 blocks | 12 of 12 |
+| Adaptive, default coverage | 11 of 12 |
+| Adaptive, coverage 0.70 | 7 of 12 |
+| Verified | 5 of 5 |
+
+We ran verified mode only on the five prompts that adaptive mode got wrong at
+one or more coverage settings. These are small tests. The
+[analysis](analysis/README.md#adaptive-block-budgets) has the details, the raw
+results and the cases where verified text differed from full attention.
+
+### 16K prompts
+
+We hid a number in 15,696 tokens of text and asked the model to find it. We ran one request at a time in BF16
 on WSL2, using the native `io_uring` reader for SSD reads.
 
 Moving older blocks to the SSD cut GPU KV storage by **74.3%**. With the
@@ -236,8 +270,8 @@ We also [checked the logits](analysis/results/wsl-verification.json) and
 found a bit-for-bit match at every step. Both runs used sparse attention.
 Switching to dense attention can change the answer.
 
-Did prefetching help? Both fixed predictors slowed decoding. Adaptive mode
-switched itself off after three trials. It left 77 reads unused, compared
+Did prefetching help? Both fixed predictors slowed decoding. Adaptive
+prefetching switched itself off after three trials. It left 77 reads unused, compared
 with 4,324 for fixed 1A. Since it spent most of the run reading on demand,
 we can’t credit prefetching for the higher rate of 17.8 tokens/s.
 
