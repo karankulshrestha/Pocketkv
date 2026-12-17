@@ -1,0 +1,230 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "rows": [
+    {
+      "length": 32736,
+      "coverage": 0.75,
+      "depth": 0.8099796663725433,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 7.4,
+      "decode_s": 0.713,
+      "mean_blocks": 240.25,
+      "block_counts": {
+        "128": 139,
+        "256": 59,
+        "512": 54
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.55,
+      "depth": 0.8099796663725433,
+      "generated": 32,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "94672 is green. The sky is blue. The sun is yellow. Here we go. There is green. The sky is blue.",
+      "success": false,
+      "prefill_s": 7.4,
+      "decode_s": 1.383,
+      "mean_blocks": 147.91,
+      "block_counts": {
+        "128": 769,
+        "256": 81,
+        "512": 18
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.35,
+      "depth": 0.8099796663725433,
+      "generated": 32,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "946 is green. The sky is blue. The sun is yellow. Here we go. There is green. The sky is blue. The sun",
+      "success": false,
+      "prefill_s": 7.4,
+      "decode_s": 1.269,
+      "mean_blocks": 128.15,
+      "block_counts": {
+        "128": 867,
+        "256": 1
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.9,
+      "depth": 0.8099796663725433,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 7.4,
+      "decode_s": 0.367,
+      "mean_blocks": 439.37,
+      "block_counts": {
+        "128": 17,
+        "256": 46,
+        "512": 189
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.75,
+      "depth": 0.15,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.927,
+      "decode_s": 0.382,
+      "mean_blocks": 277.84,
+      "block_counts": {
+        "128": 93,
+        "256": 91,
+        "512": 68
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.55,
+      "depth": 0.15,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.927,
+      "decode_s": 0.378,
+      "mean_blocks": 146.79,
+      "block_counts": {
+        "128": 223,
+        "256": 25,
+        "512": 4
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.35,
+      "depth": 0.15,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.927,
+      "decode_s": 0.413,
+      "mean_blocks": 128.0,
+      "block_counts": {
+        "128": 252
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.9,
+      "depth": 0.15,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.927,
+      "decode_s": 0.421,
+      "mean_blocks": 502.35,
+      "block_counts": {
+        "128": 1,
+        "256": 8,
+        "512": 243
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.75,
+      "depth": 0.5,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.839,
+      "decode_s": 0.363,
+      "mean_blocks": 256.51,
+      "block_counts": {
+        "128": 121,
+        "256": 70,
+        "512": 61
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.55,
+      "depth": 0.5,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.839,
+      "decode_s": 0.397,
+      "mean_blocks": 146.29,
+      "block_counts": {
+        "128": 222,
+        "256": 27,
+        "512": 3
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.35,
+      "depth": 0.5,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.839,
+      "decode_s": 0.388,
+      "mean_blocks": 128.0,
+      "block_counts": {
+        "128": 252
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.9,
+      "depth": 0.5,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.839,
+      "decode_s": 0.361,
+      "mean_blocks": 464.25,
+      "block_counts": {
+        "128": 16,
+        "256": 23,
+        "512": 213
+      }
+    }
+  ],
+  "wall_s": 34.015
+}

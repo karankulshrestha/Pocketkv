@@ -33,7 +33,10 @@ class SSDModel:
 
     @classmethod
     def fit(cls, ssd_json: str, block_kib: int = 16, **kw) -> "SSDModel":
-        rows = [r for r in json.load(open(ssd_json))["rows"] if r["block_kib"] == block_kib]
+        with open(ssd_json, encoding="utf-8") as profile:
+            rows = [r for r in json.load(profile)["rows"] if r["block_kib"] == block_kib]
+        if len({r["batch"] for r in rows}) < 2:
+            raise ValueError(f"SSD profile needs two different batch sizes at {block_kib} KiB")
         n = np.array([r["batch"] for r in rows], float)
         lat = np.array([r["p50_us"] for r in rows], float)
         b, a = np.polyfit(n, lat, 1)

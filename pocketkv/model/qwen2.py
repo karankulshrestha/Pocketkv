@@ -10,11 +10,13 @@ MFlashKV Eq. 3 without training (Janus-style).
 """
 from __future__ import annotations
 
+from collections import Counter
+
 import torch
 from transformers import AutoModelForCausalLM
 
 from pocketkv import TAPS
-from pocketkv.index.quest import BlockIndex, SparseConfig, block_scores, rank_blocks, token_indices
+from pocketkv.index.quest import BlockIndex, SparseConfig, block_scores, rank_blocks, select_blocks, token_indices
 from pocketkv.sparse.attention import dense_attention, sparse_decode_attention
 
 
@@ -60,6 +62,7 @@ class MiniQwen2:
         self.k_cache = self.v_cache = self.index = None
         torch.cuda.empty_cache()
         self.batch, self.max_len = batch, max_len
+        self.block_counts = Counter()
         dev, dt = self.device, self.dtype
         self._allocate_kv()
         if self.sparse is not None:
@@ -84,8 +87,21 @@ class MiniQwen2:
     # ------------------------------------------------------------------ helpers
     def reset(self) -> None:
         self.length = 0
+        self.block_counts.clear()
         for ix in self.index or ():
             ix.reset()
+
+    def _select(self, layer, q, lo, hi):
+        selected = select_blocks(q[:, :, 0], self.index[layer], lo, hi, self.sparse)
+        self.block_counts[selected.size(1)] += 1
+        return selected
+
+    def block_stats(self):
+        """Historical blocks per request, averaged over decode steps and layers."""
+        count = self.block_counts.total()
+        total = sum(width * times for width, times in self.block_counts.items())
+        return dict(mean_blocks=round(total / count, 2) if count else None,
+                    block_counts=dict(sorted(self.block_counts.items())))
 
     def _cos_sin(self, h: torch.Tensor, start: int, end: int):
         pos = torch.arange(start, end, device=self.device).expand(h.shape[0], -1)
@@ -167,7 +183,7 @@ class MiniQwen2:
             if self.index is not None:
                 self.index[li].update(self.k_cache[li], n)
             if select:
-                sel = rank_blocks(block_scores(q[:, :, 0], self.index[li], hi), lo, hi, self.sparse.top_k)
+                sel = self._select(li, q, lo, hi)
             if recorder is not None:
                 own[li, :, :sel.shape[1]] = sel
                 for j, tap in enumerate(TAPS):

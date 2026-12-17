@@ -1,7 +1,9 @@
 """CPU tests for the block index and selection helpers."""
+import pytest
 import torch
 
-from pocketkv.index.quest import BlockIndex, SparseConfig, block_scores, rank_blocks, token_indices
+from pocketkv import DEFAULT_MODEL
+from pocketkv.index.quest import BlockIndex, SparseConfig, block_scores, rank_blocks, select_blocks, token_indices
 
 
 def _index(k_cache, bs):
@@ -59,3 +61,37 @@ def test_token_indices_sparse_has_no_duplicates():
     idx = token_indices(sel, n, cfg)[0].tolist()
     assert len(idx) == len(set(idx)) == 16 + 3 * 16 + (16 + 5)
     assert idx == sorted(idx)
+
+
+def test_adaptive_budget_tracks_query_and_ignores_pinned_pages():
+    cfg = SparseConfig(block_size=1, top_k=8, min_blocks=2, coverage=0.75)
+    keys = torch.tensor([100., 4., 4., 3., 3., 0., 0., 0., 0., 100.]).view(1, 1, 10, 1)
+    index = _index(keys, 1)
+    for query, width in [(4., 2), (1., 4), (0., 8)]:
+        sel = select_blocks(torch.full((1, 1, 1), query), index, 1, 9, cfg)
+        assert sorted(sel[0].tolist()) == list(range(1, width + 1))
+    q = torch.ones(1, 1, 1)
+    assert select_blocks(q, index, 1, 1, cfg).shape == (1, 0)
+    assert select_blocks(q, index, 1, 2, cfg).tolist() == [[1]]
+
+
+def test_adaptive_caps_and_shared_batch_width():
+    cfg = SparseConfig(block_size=1, top_k=5, min_blocks=2, coverage=0.8)
+    keys = torch.arange(12.).expand(2, 1, 12).unsqueeze(-1)
+    index = _index(keys, 1)
+    q = torch.tensor([[[10.], [-5.]], [[0.], [0.]]])
+    sel = select_blocks(q, index, 1, 11, cfg)
+    assert sel.shape == (2, 5)
+    assert set(sel[0, :2].tolist()) == {1, 10}
+    assert select_blocks(q, index, 1, 4, cfg).shape == (2, 3)
+
+
+def test_budget_defaults_and_quota_validation():
+    assert SparseConfig.for_model(DEFAULT_MODEL, 2048) == SparseConfig()
+    assert SparseConfig.for_model(DEFAULT_MODEL, 4096, adaptive_blocks=True).top_k == 256
+    assert SparseConfig.for_model("other", 8192, adaptive_blocks=True).min_blocks == 256
+    for options in (dict(adaptive_blocks=True), dict(top_k=256), dict(coverage=0.9)):
+        with pytest.raises(ValueError):
+            SparseConfig.for_model(DEFAULT_MODEL, 2048, **options)
+    with pytest.raises(ValueError):
+        SparseConfig.for_model(DEFAULT_MODEL, 8192, adaptive_blocks=True, coverage=float("nan"))

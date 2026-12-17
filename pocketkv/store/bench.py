@@ -19,6 +19,7 @@ import torch
 from transformers import AutoTokenizer
 
 from pocketkv import TAPS
+from pocketkv.cli import add_block_arguments
 from pocketkv.eval.ruler import TASKS, make_sample, score
 from pocketkv.runtime import require_gpu
 from pocketkv.index.quest import SparseConfig
@@ -51,7 +52,8 @@ def main(argv=None) -> None:
     ap.add_argument("--context", type=int, default=16384)
     ap.add_argument("--batch", type=int, default=1, help="copies of the prompt decoded together")
     ap.add_argument("--steps", type=int, default=64)
-    ap.add_argument("--quota", type=int, default=4096, help="GPU cache tokens per request per layer")
+    ap.add_argument("--quota", type=int, help="GPU history tokens per layer (default 4096, adaptive 8192)")
+    add_block_arguments(ap)
     ap.add_argument("--task", default="niah_single", choices=TASKS)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS)
@@ -67,9 +69,11 @@ def main(argv=None) -> None:
 
     if args.steps < 2 or args.prefetch_limit < 0 or min(args.batch, args.context, args.lo_threads, args.hi_threads) < 1:
         ap.error("use positive sizes, at least two generated tokens and a nonnegative prefetch limit")
-    if args.quota < 2048 or args.quota % 16:
-        ap.error("quota must be a multiple of 16 and at least 2048")
+    if args.quota is None:
+        args.quota = 8192 if args.adaptive_blocks else 4096
     try:
+        args.sparse = SparseConfig.for_model(args.model, args.quota, adaptive_blocks=args.adaptive_blocks,
+                                              top_k=args.top_k, coverage=args.coverage)
         for cfg in args.configs:
             parse(cfg)
     except ValueError as exc:
@@ -100,7 +104,7 @@ def run(args, kv_path: Path) -> None:
     with contextlib.ExitStack() as stack:
         eng = OffloadedQwen2(
             args.model, max_len=args.context + args.steps + 64, batch=args.batch,
-            sparse=SparseConfig(), kv_path=str(kv_path), quota_tokens=args.quota,
+            sparse=args.sparse, kv_path=str(kv_path), quota_tokens=args.quota,
             hi_threads=args.hi_threads, lo_threads=args.lo_threads,
             backend=args.backend, prefetch_limit=args.prefetch_limit,
             fused=not args.torch_predictor, overwrite=args.overwrite,
@@ -137,6 +141,8 @@ def run(args, kv_path: Path) -> None:
                 kv += pool.numel() * pool.element_size()
             del pool
             row = dict(config=cfg, context=len(s.prompt_ids), batch=args.batch, quota=args.quota,
+                       top_k=eng.sparse.top_k, min_blocks=eng.sparse.min_blocks,
+                       coverage=eng.sparse.coverage if args.adaptive_blocks else None, **eng.block_stats(),
                        gpu=torch.cuda.get_device_name(), torch=str(torch.__version__),
                        context_target=args.context,
                        backend=args.backend if eng.offload else None, prefetch_limit=args.prefetch_limit,

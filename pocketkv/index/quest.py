@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 import torch
 
+from pocketkv import DEFAULT_MODEL
+
 
 @dataclass(frozen=True)
 class SparseConfig:
@@ -18,10 +20,35 @@ class SparseConfig:
     top_k: int = 128  # selected historical blocks per layer (128 x 16 = 2048 tokens)
     n_sink: int = 4  # pinned leading blocks
     n_local: int = 4  # pinned trailing full blocks; the partial block is always attended
+    min_blocks: int | None = None  # enable adaptive selection up to top_k
+    coverage: float = 0.80
 
     def __post_init__(self):
         if self.block_size < 1 or self.top_k < 1 or self.n_sink < 0 or self.n_local < 1:
             raise ValueError("block_size, top_k and n_local must be positive and n_sink nonnegative")
+        if self.min_blocks is not None and not 1 <= self.min_blocks < self.top_k:
+            raise ValueError("min_blocks must be positive and smaller than top_k")
+        if not 0 < self.coverage <= 1:
+            raise ValueError("coverage must be in (0, 1]")
+
+    @classmethod
+    def for_model(cls, model_id, cache_tokens, *, adaptive_blocks=False, top_k=None, coverage=None):
+        """Resolve the public 16-token block settings against the available pool."""
+        if cache_tokens < 2048 or cache_tokens % 16:
+            raise ValueError("cache_tokens (--quota) must be a multiple of 16 and at least 2048")
+        slots = cache_tokens // 16
+        if top_k is not None and top_k > slots:
+            raise ValueError("cache_tokens (--quota) must hold top_k * 16 tokens")
+        if not adaptive_blocks:
+            if coverage is not None:
+                raise ValueError("coverage requires adaptive blocks")
+            return cls(top_k=128 if top_k is None else top_k)
+        # Use a more conservative starting budget for uncalibrated checkpoints.
+        floor = 128 if model_id == DEFAULT_MODEL else 256
+        ceiling = min(slots, 512) if top_k is None else top_k
+        if ceiling <= floor:
+            raise ValueError(f"adaptive blocks need top_k above {floor} and enough quota for top_k * 16 tokens")
+        return cls(top_k=ceiling, min_blocks=floor, coverage=cls.coverage if coverage is None else coverage)
 
     def candidate_range(self, n_tokens: int) -> tuple[int, int]:
         """Block ids [lo, hi) that compete for top-k when n_tokens are cached."""
@@ -55,11 +82,10 @@ class BlockIndex:
         self.n_blocks = full
 
 
-def block_scores(q: torch.Tensor, index: BlockIndex, n_blocks: int) -> torch.Tensor:
-    """Upper-bound score of each block for a single decode query.
+def _head_scores(q: torch.Tensor, index: BlockIndex, n_blocks: int) -> torch.Tensor:
+    """Upper-bound scores for each head and block, [batch, query heads, blocks].
 
-    q: [B, Hq, D] with RoPE applied. Returns float32 [B, n_blocks]: for each head
-    sum_d max(q_d * min_d, q_d * max_d), then max over all query heads.
+    For each head compute sum_d max(q_d * min_d, q_d * max_d).
     Since max_d >= min_d, that sum equals relu(q) . kmax + min(q, 0) . kmin: two
     small matmuls instead of a [heads, blocks, D] elementwise tensor.
     """
@@ -69,7 +95,33 @@ def block_scores(q: torch.Tensor, index: BlockIndex, n_blocks: int) -> torch.Ten
     kmin = index.kmin[:, :, :n_blocks].float()
     kmax = index.kmax[:, :, :n_blocks].float()
     s = qg.clamp(min=0) @ kmax.transpose(-1, -2) + qg.clamp(max=0) @ kmin.transpose(-1, -2)  # [B,Hkv,rep,nb]
-    return s.flatten(1, 2).amax(1)
+    return s.flatten(1, 2)
+
+
+def block_scores(q: torch.Tensor, index: BlockIndex, n_blocks: int) -> torch.Tensor:
+    return _head_scores(q, index, n_blocks).amax(1)
+
+
+def select_blocks(q: torch.Tensor, index: BlockIndex, lo: int, hi: int, cfg: SparseConfig) -> torch.Tensor:
+    """Rank candidate pages for one layer. The largest budget in a batch sets its width."""
+    if cfg.min_blocks is None or hi - lo <= cfg.min_blocks:
+        return rank_blocks(block_scores(q, index, hi), lo, hi, cfg.top_k)
+
+    # Normalize each head separately so a high-scoring head cannot set the scale for all others.
+    scores = _head_scores(q, index, hi)[:, :, lo:hi]
+    weights = (scores / q.size(-1)**0.5).softmax(dim=-1).amax(dim=1)
+    limit = min(cfg.top_k, hi - lo)
+    values, ids = weights.topk(limit, dim=1, sorted=True)
+    # Measure coverage against all candidates, including those beyond the cache limit.
+    budgets = [cfg.min_blocks]
+    while budgets[-1] < limit:
+        budgets.append(min(2 * budgets[-1], limit))
+    cumulative = values.cumsum(dim=1)
+    targets = cfg.coverage * weights.sum(dim=1, keepdim=True)
+    # One scalar transfer regardless of how many budgets are tested.
+    reached = torch.stack([cumulative[:, k - 1] for k in budgets[:-1]], dim=1) >= targets
+    level = int((~reached).sum(dim=1).max().item())
+    return ids[:, :budgets[level]] + lo
 
 
 def rank_blocks(scores: torch.Tensor, lo: int, hi: int, k: int) -> torch.Tensor:

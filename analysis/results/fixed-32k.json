@@ -1,0 +1,109 @@
+{
+  "rows": [
+    {
+      "length": 32736,
+      "budget": null,
+      "depth": 0.8099796663725433,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 9467240.",
+      "success": true,
+      "seconds": 8.148
+    },
+    {
+      "length": 32736,
+      "budget": 128,
+      "depth": 0.8099796663725433,
+      "generated": 32,
+      "before_eos": 20,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 946 is green. The sky is blue. The sun is yellow . Here we .",
+      "success": false,
+      "seconds": 8.037
+    },
+    {
+      "length": 32736,
+      "budget": 256,
+      "depth": 0.8099796663725433,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 94672 is green.",
+      "success": false,
+      "seconds": 8.01
+    },
+    {
+      "length": 32736,
+      "budget": 256,
+      "depth": 0.15,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 9467240.",
+      "success": true,
+      "seconds": 8.142
+    },
+    {
+      "length": 32736,
+      "budget": 256,
+      "depth": 0.5,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 9467240.",
+      "success": true,
+      "seconds": 7.907
+    },
+    {
+      "length": 32736,
+      "budget": 512,
+      "depth": 0.8099796663725433,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 9467240.",
+      "success": true,
+      "seconds": 7.899
+    },
+    {
+      "length": 32736,
+      "budget": 512,
+      "depth": 0.15,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 9467240.",
+      "success": true,
+      "seconds": 8.09
+    },
+    {
+      "length": 32736,
+      "budget": 512,
+      "depth": 0.5,
+      "generated": 32,
+      "before_eos": 9,
+      "expected": [
+        "9467240"
+      ],
+      "answer": " 9467240.",
+      "success": true,
+      "seconds": 8.011
+    }
+  ],
+  "wall_s": 70.385
+}

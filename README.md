@@ -39,6 +39,38 @@ The [13-second video](media/pocketkv-8k.mp4) replays the [recorded timings](anal
 with model loading left out. You can [inspect the raw results](analysis/results/short-8k.json)
 or [try the same comparison on your GPU](#compare-on-your-gpu).
 
+## Simulate GPU, RAM and SSD caching on a CPU
+
+Run a 64-step synthetic workload from the checkout with Python and NumPy.
+The simulator tracks block IDs in memory. The default run compares direct
+SSD reads with two RAM eviction policies, least recently used (LRU) and
+adaptive replacement cache (ARC). ARC uses past evictions to adjust how
+much space it gives recently seen and repeatedly accessed blocks.
+
+```sh
+python -m pocketkv simulate
+```
+
+To replay a PocketKV trace, pass its NPZ file. The replay reads the
+`own` array of selected blocks across steps, layers and requests.
+
+```sh
+python -m pocketkv simulate --trace selections.npz --gpu-blocks 128 --ram-blocks 512
+```
+
+Both capacities count shared cache slots across all layers and requests.
+Each slot represents 16 KiB by default. Use `--block-bytes` to match the
+record size for your model. Both caches start empty, with the complete
+history on SSD. Each GPU miss checks RAM. An SSD read fills both caches.
+The JSON reports hits, evictions, bytes read and bytes uploaded to the GPU.
+
+The stall estimate charges one SSD batch per layer with misses and a host
+transfer for each GPU miss. The default latency values are illustrative.
+Supply `--ssd-profile path/to/profile.json` to fit SSD latency to an
+existing PocketKV profile. The estimate covers demand reads during decode
+and excludes prefill, writes, compute, prefetch and overlap. Cache byte
+budgets cover block payloads only. Live inference uses the existing SSD engine.
+
 ## Run it locally
 
 You’ll need Python 3.11 or newer, an SSD and an NVIDIA GPU with native BF16
@@ -92,6 +124,36 @@ Type `/reset` to clear the conversation or `/exit` to quit.
 By default, the prompt and answer share an 8,192-token limit. PocketKV
 reserves 2,048 tokens per layer for older blocks and reads them on demand.
 Use `--prefetch` to try reading blocks ahead of time.
+
+### Try adaptive block budgets
+
+By default, each layer reads up to 128 older blocks per token. On long
+prompts that can miss the passage you asked about. With `--adaptive-blocks`,
+each layer picks 128, 256 or 512 blocks for every token, depending on how
+spread out its block scores are.
+
+```sh
+pocketkv generate --context 32768 --adaptive-blocks --file notes.txt --prompt "What was the budget?"
+```
+
+In Python, pass `adaptive_blocks=True` to `from_pretrained()`.
+
+| Option | What it does |
+| --- | --- |
+| `--quota` | Limits the largest budget to what fits in the cache. Adaptive mode defaults to 8,192 tokens per layer, or 224 MiB for the default model. The fixed mode's 2,048 tokens take 56 MiB. |
+| `--top-k` | Lowers the largest budget. Without `--adaptive-blocks`, it sets a fixed budget. |
+| `--coverage` | Sets the share of estimated block scores to reach before a layer stops adding blocks. The default is 0.80. Lower values read fewer blocks and miss more. |
+
+Models other than the default start at 256 blocks because we haven't
+calibrated them. This mode is experimental. We tested it on
+[30 prompts near 32K tokens](analysis/README.md#adaptive-block-budgets) with one model.
+It can still miss details when an answer depends on several passages. In
+[variable tracking](analysis/README.md#harder-tasks), it answered eleven of
+twelve prompts fully, while a fixed budget of 512 answered all twelve.
+
+With `--coverage 0.70`, it read 79% fewer blocks than fixed 512 in
+[one SSD benchmark](analysis/README.md#ssd-reads), but answered only seven of
+those twelve prompts. We haven't measured SSD reads at 0.80.
 
 ### Python API
 
@@ -193,7 +255,8 @@ block on the GPU. It writes the rest to the SSD.
 
 As Qwen generates each token, [the block index](pocketkv/index/quest.py)
 uses each block’s minimum and maximum key values to rank older blocks.
-Each layer picks up to 128 of them. PocketKV fetches any missing blocks
+Each layer picks up to 128 of them, or up to 512 with
+`--adaptive-blocks`. PocketKV fetches any missing blocks
 into a shared GPU cache. Prefetching can start a read early, but each layer
 still decides which blocks to use.
 

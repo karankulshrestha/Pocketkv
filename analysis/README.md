@@ -38,6 +38,111 @@ samples are exploratory. Dense and sparse generation had different step
 limits and both were scored only up to the first EOS. Raw text traces stay
 local. Recreate the workload with your own text via `scripts/phase1_traces.sh`.
 
+## Adaptive block budgets
+
+We hid one number at three depths in a 32,736-token prompt and asked
+Qwen2.5-1.5B-Instruct to find it. All runs kept the KV cache in VRAM on the
+RTX 4060 Laptop GPU. Mean blocks are per layer and decode step, averaged
+over the three prompts.
+
+| Budget | Mean blocks | Depth 0.15 | Depth 0.50 | Depth 0.81 |
+| --- | ---: | --- | --- | --- |
+| [Fixed 128](results/fixed-32k.json) | 128 | not run | not run | missed |
+| [Fixed 256](results/fixed-32k.json) | 256 | found | found | missed |
+| [Fixed 512](results/fixed-32k.json) | 512 | found | found | found |
+| [Adaptive, coverage 0.35](results/adaptive-32k.json) | 128.1 | found | found | missed |
+| [Adaptive, coverage 0.55](results/adaptive-32k.json) | 147.0 | found | found | missed |
+| [Adaptive, coverage 0.70](results/adaptive70-32k.json) | 215.4 | found | found | found |
+| [Adaptive, coverage 0.75](results/adaptive-32k.json) | 258.2 | found | found | found |
+| [Adaptive, coverage 0.90](results/adaptive-32k.json) | 468.7 | found | found | found |
+
+Coverage 0.75 matched the fixed 512 budget on these prompts with about half
+the blocks. It narrowly missed our target of averaging under 256. We chose
+0.75 from these same prompts, so we compared it with 0.70 on
+[nine new ones](results/control-32k.json), with three seeds at the same
+three depths.
+
+Adaptive mode also ranks blocks differently. It normalizes scores within
+each attention head, while fixed budgets rank by the highest raw score. The
+second row below uses the normalized ranking with a fixed budget, to
+separate the two changes.
+
+| Budget | Mean blocks | Found |
+| --- | ---: | ---: |
+| Fixed 256, raw ranking | 256.0 | 7/9 |
+| Fixed 256, normalized ranking | 256.0 | 8/9 |
+| Fixed 512, raw ranking | 512.0 | 9/9 |
+| Adaptive, coverage 0.70 | 228.5 | 9/9 |
+| Adaptive, coverage 0.75 | 276.0 | 9/9 |
+
+Coverage 0.70 matched fixed 512 with 55% fewer blocks. Every miss was at
+depth 0.81. The fixed and adaptive results differ by only one or two
+prompts, so this is early evidence and not a measured accuracy gain. We
+then ran 0.70 on the first three prompts. It found all three.
+
+### Harder tasks
+
+We then tried two harder tasks at about 32K tokens, with
+[six prompts each](results/tasks-32k.json). Multi-key retrieval hides three
+similar numbers alongside the right one. Variable tracking asks for all five
+names in a chain of assignments. Scores are the mean share of expected
+answers found.
+
+| Budget | Multi-key score | Multi-key blocks | Tracking score | All five names | Tracking blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Full attention | 1.00 | | 1.00 | 6/6 | |
+| Fixed 256 | 1.00 | 256.0 | 0.83 | 3/6 | 256.0 |
+| Fixed 512 | 1.00 | 512.0 | 1.00 | 6/6 | 512.0 |
+| Adaptive, coverage 0.70 | 1.00 | 153.0 | 0.93 | 4/6 | 153.9 |
+
+Adaptive mode missed one name in each of two tracking prompts that fixed 512
+answered fully. It beat fixed 256 with fewer blocks, but it didn't match
+fixed 512 here.
+
+We then raised the coverage on variable tracking and added
+[six new prompts](results/coverage-32k.json), for twelve in total.
+
+| Budget | Mean blocks | All five names |
+| --- | ---: | ---: |
+| Fixed 512 | 512.0 | 12/12 |
+| Adaptive, coverage 0.70 | 153.3 | 7/12 |
+| Adaptive, coverage 0.75 | 172.6 | 10/12 |
+| Adaptive, coverage 0.80 | 200.6 | 11/12 |
+| Adaptive, coverage 0.90 | 300.5 | 11/12 |
+
+Coverage 0.80 came within one prompt of fixed 512 with 61% fewer blocks.
+Going to 0.90 added blocks without fixing the last miss. Single-number
+prompts use more blocks at the same coverage, averaging 271.5 at 0.75, so
+0.80 would likely exceed 256 there. We haven't run that case. We made 0.80
+the default because it missed fewer tracking answers.
+
+### SSD reads
+
+The runs above kept the cache in VRAM. To measure SSD reads, we ran the
+benchmark on WSL2 with io_uring, a 31,392-token prompt and an 8,192-token
+quota for both budgets. We ran each SSD mode twice, in the order fixed,
+adaptive, adaptive, fixed. [All six rows](results/ssd-32k.json) found the
+number.
+
+| Budget | Mean blocks | SSD block reads | I/O wait, ms/step | SSD tokens/s | VRAM tokens/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed 512 | 512.0 | 129,697 | 62.8, 45.6 | 7.2, 8.2 | 33.3 |
+| Adaptive, coverage 0.70 | 214.6 | 27,364 | 14.0, 13.7 | 11.0, 13.5 | 26.3 |
+
+Adaptive mode read 79% fewer blocks, and its slower SSD run still beat the
+faster fixed one. Reads fell more than the mean budget did because smaller
+selections also hit the GPU cache more often, 85% of the time against 71%.
+Both SSD runs with a VRAM reference matched its tokens exactly.
+
+With the whole cache in VRAM, adaptive mode was slower in our single run.
+Choosing a budget adds work to every layer, and there are no reads to save.
+
+This is one prompt with 32 generated tokens. The benchmark keeps generating
+after the answer ends, so the counts include that text. A
+[CPU test](../tests/test_adaptive_engine.py) with a small random model also
+confirms that SSD and in-memory decoding pick the same budgets and produce
+identical logits.
+
 ## Longer runs
 
 The bounded cache reduced retained KV memory and preserved the tested

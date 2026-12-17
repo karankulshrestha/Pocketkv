@@ -178,9 +178,9 @@ class OffloadedQwen2(MiniQwen2):
             kc[:, :, end-1:end] = k_new
             vc[:, :, end-1:end] = v_new
             self.index[li].update(kc, n, start_token=offset)
-            sel = rank_blocks(block_scores(q[:, :, 0], self.index[li], hi), lo, hi, cfg.top_k)
+            sel = self._select(li, q, lo, hi)
             sel = sel.sort(dim=1).values  # ascending, as in token_indices()
-            # one GPU->CPU sync per layer carries this layer's selection and any predictions
+            # Transfer this layer's selection and any predictions together.
             ta = time.perf_counter()
             if pending:
                 flat = torch.cat([sel.flatten()] + [p.flatten() for _, p in pending]).tolist()

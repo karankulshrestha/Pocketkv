@@ -1,0 +1,121 @@
+{
+  "model": "Qwen/Qwen2.5-1.5B-Instruct",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "rows": [
+    {
+      "length": 32736,
+      "coverage": 0.7,
+      "depth": 0.8099796663725433,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 7.199,
+      "decode_s": 0.87,
+      "mean_blocks": 204.7,
+      "block_counts": {
+        "128": 173,
+        "256": 43,
+        "512": 36
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.75,
+      "depth": 0.8099796663725433,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 7.199,
+      "decode_s": 0.502,
+      "mean_blocks": 240.25,
+      "block_counts": {
+        "128": 139,
+        "256": 59,
+        "512": 54
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.7,
+      "depth": 0.15,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.987,
+      "decode_s": 0.355,
+      "mean_blocks": 226.54,
+      "block_counts": {
+        "128": 144,
+        "256": 65,
+        "512": 43
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.75,
+      "depth": 0.15,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 6.987,
+      "decode_s": 0.336,
+      "mean_blocks": 277.84,
+      "block_counts": {
+        "128": 93,
+        "256": 91,
+        "512": 68
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.7,
+      "depth": 0.5,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 7.045,
+      "decode_s": 0.365,
+      "mean_blocks": 214.86,
+      "block_counts": {
+        "128": 159,
+        "256": 54,
+        "512": 39
+      }
+    },
+    {
+      "length": 32736,
+      "coverage": 0.75,
+      "depth": 0.5,
+      "generated": 10,
+      "expected": [
+        "9467240"
+      ],
+      "answer": "9467240.",
+      "success": true,
+      "prefill_s": 7.045,
+      "decode_s": 0.353,
+      "mean_blocks": 256.51,
+      "block_counts": {
+        "128": 121,
+        "256": 70,
+        "512": 61
+      }
+    }
+  ],
+  "wall_s": 26.868
+}
