@@ -155,6 +155,28 @@ With `--coverage 0.70`, it read 79% fewer blocks than fixed 512 in
 [one SSD benchmark](analysis/README.md#ssd-reads), but answered only seven of
 those twelve prompts. We haven't measured SSD reads at 0.80.
 
+### Check every token against the full history
+
+Sparse modes can skip the block that holds your answer. With `--verify`,
+PocketKV drafts up to 32 tokens from blocks on the GPU, then reads the full
+history from the SSD and checks the draft with full attention. It keeps the
+tokens that match and replaces the first one that doesn't.
+
+```sh
+pocketkv generate --context 32768 --verify --file notes.txt --prompt "What was the budget?"
+```
+
+In Python, pass `verify=True` to `from_pretrained()`. A poor draft costs time
+instead of changing the answer. In [seven prompts near 32K tokens](analysis/README.md#verified-decoding),
+it ran at 15 to 24 tokens/s with 262 MiB of KV storage on the GPU. Keeping
+the whole cache on the GPU took 896 MiB and ran at 38 to 43 tokens/s.
+
+The text can still differ from one-token-at-a-time decoding when two words
+are nearly tied, because checking tokens together rounds differently. The
+model can also be wrong with its full history. `--verify` chooses its own
+blocks, so you can't combine it with `--adaptive-blocks`, `--top-k` or
+`--prefetch`.
+
 ### Python API
 
 ```python

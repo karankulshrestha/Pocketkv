@@ -30,6 +30,15 @@ def _rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor
     return x * cos[:, None] + _rotate_half(x) * sin[:, None]
 
 
+def check_request(engine, input_ids: torch.Tensor, max_new_tokens: int) -> None:
+    if max_new_tokens < 1:
+        raise ValueError("max_new_tokens must be positive")
+    if input_ids.ndim != 2 or not input_ids.shape[1] or input_ids.shape[0] != engine.batch:
+        raise ValueError("expected a nonempty [batch, tokens] tensor")
+    if input_ids.shape[1] + max_new_tokens - 1 > min(engine.max_len, engine.hf.config.max_position_embeddings):
+        raise ValueError("prompt and generation exceed the context limit")
+
+
 class MiniQwen2:
     def __init__(self, model_id: str = "Qwen/Qwen2.5-1.5B-Instruct", max_len: int = 33792,
                  batch: int = 1, sparse: SparseConfig | None = None, use_sparse_attention: bool = True,
@@ -220,12 +229,7 @@ class MiniQwen2:
     def generate(self, input_ids: torch.Tensor, max_new_tokens: int, eos_ids=(), recorder=None,
                  ignore_eos: bool = False) -> torch.Tensor:
         """Greedy generation from a fresh cache. Returns new tokens [B, <=max_new_tokens]."""
-        if max_new_tokens < 1:
-            raise ValueError("max_new_tokens must be positive")
-        if input_ids.ndim != 2 or not input_ids.shape[1] or input_ids.shape[0] != self.batch:
-            raise ValueError("expected a nonempty [batch, tokens] tensor")
-        if input_ids.shape[1] + max_new_tokens - 1 > min(self.max_len, self.hf.config.max_position_embeddings):
-            raise ValueError("prompt and generation exceed the context limit")
+        check_request(self, input_ids, max_new_tokens)
         self.reset()
         tok = self.prefill(input_ids).argmax(-1)
         out = [tok]

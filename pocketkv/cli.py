@@ -33,8 +33,10 @@ def main(argv=None):
             continue
         sub.add_argument("--model", default=DEFAULT_MODEL)
         sub.add_argument("--context", type=int, default=8192)
-        sub.add_argument("--quota", type=int, help="GPU history tokens per layer (default 2048, adaptive 8192)")
+        sub.add_argument("--quota", type=int, help="GPU history tokens per layer (default 2048, adaptive or verify 8192)")
         add_block_arguments(sub)
+        sub.add_argument("--verify", action="store_true",
+                         help="check every token against the full history on SSD (default quota 8192)")
         sub.add_argument("--max-new-tokens", type=int, default=64)
         sub.add_argument("--prefetch", action="store_true", help="try experimental adaptive prefetch")
         if name == "generate":
@@ -58,7 +60,7 @@ def main(argv=None):
                 prompt += "\n\n" + args.file.expanduser().read_text(encoding="utf-8")
         from pocketkv import PocketKV
         with PocketKV(args.model, max_context=args.context, cache_tokens=args.quota,
-                      adaptive_blocks=args.adaptive_blocks, top_k=args.top_k, coverage=args.coverage,
+                      adaptive_blocks=args.adaptive_blocks, top_k=args.top_k, coverage=args.coverage, verify=args.verify,
                       backend=args.backend, cache_dir=args.cache_dir, prefetch=args.prefetch) as model:
             if args.command == "generate":
                 print(model.generate(prompt, args.max_new_tokens))

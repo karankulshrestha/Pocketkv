@@ -11,6 +11,7 @@ from pocketkv.index.quest import SparseConfig
 from pocketkv.runtime import require_gpu
 from pocketkv.store.engine import OffloadedQwen2
 from pocketkv.store.native import DEFAULT_BACKEND, NATIVE_BACKEND
+from pocketkv.store.verified import VerifiedQwen2
 
 
 class PocketKV:
@@ -22,14 +23,16 @@ class PocketKV:
 
     def __init__(self, model_id=DEFAULT_MODEL, *, max_context=8192, cache_tokens=None,
                  cache_dir=None, backend="auto", prefetch=False, adaptive_blocks=False,
-                 top_k=None, coverage=None):
+                 top_k=None, coverage=None, verify=False):
         backend = DEFAULT_BACKEND if backend == "auto" else backend
         if backend not in (DEFAULT_BACKEND, NATIVE_BACKEND):
             raise ValueError(f"Unsupported backend for this OS. Try {DEFAULT_BACKEND}.")
         if cache_tokens is None:
-            cache_tokens = 8192 if adaptive_blocks else 2048
+            cache_tokens = 8192 if adaptive_blocks or verify else 2048
         sparse = SparseConfig.for_model(model_id, cache_tokens, adaptive_blocks=adaptive_blocks,
                                         top_k=top_k, coverage=coverage)
+        if verify and (adaptive_blocks or prefetch or top_k is not None):
+            raise ValueError("verify chooses its own blocks, so it excludes adaptive_blocks, top_k and prefetch")
         if max_context < 16:
             raise ValueError("max_context must be at least 16")
         require_gpu()
@@ -37,11 +40,13 @@ class PocketKV:
         root = Path(cache_dir).expanduser() if cache_dir else Path.home()
         with ExitStack() as stack:
             tmp = stack.enter_context(TemporaryDirectory(prefix="pocketkv-", dir=root))
-            self.engine = OffloadedQwen2(
-                model_id, max_len=max_context, sparse=sparse, quota_tokens=cache_tokens,
-                kv_path=str(Path(tmp) / "kv.bin"), backend=backend,
-                prefetch="auto" if prefetch else None, prefetch_limit=8 if prefetch else 0,
-            )
+            shared = dict(max_len=max_context, kv_path=str(Path(tmp) / "kv.bin"), backend=backend)
+            if verify:
+                self.engine = VerifiedQwen2(model_id, draft_blocks=cache_tokens // 16, **shared)
+            else:
+                self.engine = OffloadedQwen2(
+                    model_id, sparse=sparse, quota_tokens=cache_tokens,
+                    prefetch="auto" if prefetch else None, prefetch_limit=8 if prefetch else 0, **shared)
             stack.callback(self.engine.close)
             self._resources = stack.pop_all()
 

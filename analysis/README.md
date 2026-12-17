@@ -143,6 +143,42 @@ after the answer ends, so the counts include that text. A
 confirms that SSD and in-memory decoding pick the same budgets and produce
 identical logits.
 
+## Verified decoding
+
+[Verified mode](../pocketkv/store/verified.py) drafts from 512 blocks on the
+GPU and checks each draft against the full history on the SSD. We compared it
+with full attention in VRAM on WSL2 with io_uring. The tracking prompts are
+the five where adaptive mode missed a name at some coverage. The text
+prompts ask for long answers about book passages.
+[The raw results](results/verify-32k.json) include every token.
+
+| Prompt | Correct | Same tokens as full attention | Checks | Draft tokens kept | Verified tokens/s | VRAM tokens/s |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Tracking, seed 2 | 5/5 names | yes | 2 | 27/27 | 21.0 | 38.0 |
+| Tracking, seed 3 | 5/5 names | yes | 2 | 26/26 | 19.8 | 43.0 |
+| Tracking, seed 10 | 5/5 names | yes | 2 | 24/24 | 23.5 | 42.1 |
+| Tracking, seed 11 | 5/5 names | yes | 3 | 25/31 | 18.5 | 37.8 |
+| Tracking, seed 12 | 5/5 names | yes | 2 | 25/25 | 22.8 | 41.5 |
+| Text 0 | not scored | until token 10 | 7 | 120/175 | 20.0 | 41.6 |
+| Text 1 | not scored | until token 41 | 14 | 113/228 | 14.9 | 42.9 |
+
+GPU KV storage was 261.7 MiB, including one layer of working space, against
+896 MiB for the full cache. Peak PyTorch allocation fell from about 4,052 to
+3,506 MiB. Each check reads about 0.9 GiB. Reads mostly overlap with drafting
+and earlier layers, so the decoder waited on the SSD for under 0.4 seconds
+per prompt. Prompt processing took 7 to 17 seconds, against about 7 in VRAM,
+because it also writes the history to the SSD.
+
+Both text answers split from full attention where the top words nearly tied.
+In the first, the two logits were 0.125 apart, the smallest BF16 step at that
+size, and became equal when scored in a batch. In the second they were 0.25
+apart with a third word close behind. A single batched pass didn't reproduce
+that one, so rounding is the likely cause and not a confirmed one.
+
+A third text prompt didn't run within the time limit.
+[CPU tests](../tests/test_verified.py) in FP32 match full attention token for
+token, including when every draft is deliberately wrong.
+
 ## Longer runs
 
 The bounded cache reduced retained KV memory and preserved the tested
