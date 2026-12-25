@@ -36,7 +36,7 @@ def load_traces(paths: list[str]) -> list[dict]:
         pred = z["pred"].astype(np.int64)  # [S, L, T, B, k']
         if own.shape[2] != 1 or pred.shape[3] != 1:
             raise ValueError(f"{path}: batch dimension must be 1, got {own.shape[2]}")
-        traces.append(dict(own=own[:, :, 0], pred=pred[:, :, :, 0], taps=meta["taps"], meta=meta))
+        traces.append(dict(own=own[:, :, 0], pred=pred[:, :, :, 0], taps=meta["taps"], meta=meta, path=path))
     return traces
 
 
@@ -130,11 +130,14 @@ def main(argv=None) -> None:
     if not paths:
         ap.error(f"no .npz traces found in {args.traces}")
     traces = load_traces(paths)
+    models = sorted({str(t["meta"].get("model")) for t in traces})
+    if len(models) != 1:
+        ap.error(f"traces come from more than one model: {models}; heads must be trained per model")
     n_layers = traces[0]["own"].shape[1]
     layers = args.layers if args.layers else list(range(n_layers))
     cfg = HeadConfig(args.hidden, args.depth, args.dropout)
     train_set, eval_set = split(traces, args.holdout, args.seed)
-    print(f"{len(traces)} traces, {n_layers} layers, training on {len(train_set)}", flush=True)
+    print(f"{models[0]}: {len(traces)} traces, {n_layers} layers, training on {len(train_set)}", flush=True)
 
     heads: dict[int, BlockHead] = {}
     report: dict[str, dict] = {}
@@ -155,9 +158,10 @@ def main(argv=None) -> None:
         summary = " ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items())
         print(f"layer {layer:3d}  {summary}", flush=True)
 
-    meta = dict(taps=list(TAP_NAMES), top_k=args.top_k, budget=args.budget, config=cfg.as_dict(),
+    meta = dict(model=models[0], n_layers=n_layers, taps=list(TAP_NAMES), top_k=args.top_k, budget=args.budget, config=cfg.as_dict(),
                 epochs=args.epochs, lr=args.lr, batch=args.batch, seed=args.seed,
                 n_train_traces=len(train_set), n_eval_traces=len(eval_set),
+                eval_traces=[os.path.basename(t["path"]) for t in eval_set],
                 source_traces=[os.path.basename(p) for p in paths], report=report)
     save_predictors(heads, args.out, meta)
     print(f"wrote {len(heads)} heads to {args.out}")

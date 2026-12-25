@@ -52,7 +52,8 @@ def _eos_ids(engine: MiniQwen2, tok) -> list[int]:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct", help="checkpoint; heads only fit this model")
+    ap.add_argument("--load-in-4bit", action="store_true")
     ap.add_argument("--tasks", nargs="+", default=["niah_single", "niah_multikey", "vt"], choices=TASKS)
     ap.add_argument("--contexts", nargs="+", type=int, default=[8192])
     ap.add_argument("--samples", type=int, default=4)
@@ -75,7 +76,7 @@ def main(argv=None) -> None:
     cfg = SparseConfig(args.block_size, args.top_k, args.n_sink, args.n_local)
     tok = AutoTokenizer.from_pretrained(args.model)
     engine = MiniQwen2(args.model, max_len=max(args.contexts) + args.steps + 512, sparse=cfg,
-                       use_sparse_attention=args.attn == "sparse")
+                       use_sparse_attention=args.attn == "sparse", load_in_4bit=args.load_in_4bit)
     eos = _eos_ids(engine, tok)
     results = open(os.path.join(out_dir, "results.jsonl"), "a", encoding="utf-8")
 
@@ -100,7 +101,7 @@ def main(argv=None) -> None:
                 print(f"[{args.attn}] {task:14s} ctx={ctx:6d} #{i} score={row['score']:.2f} "
                       f"{secs:6.1f}s  {text[:60]!r}", flush=True)
                 if rec is not None:
-                    meta = dict(row, taps=list(TAPS), block_size=cfg.block_size, n_sink=cfg.n_sink,
+                    meta = dict(row, load_in_4bit=args.load_in_4bit, taps=list(TAPS), block_size=cfg.block_size, n_sink=cfg.n_sink,
                                 n_local=cfg.n_local, n_layers=engine.n_layers, k_pred=args.k_pred)
                     rec.save(os.path.join(out_dir, f"{task}_{ctx}_{i}.npz"), meta)
     results.close()

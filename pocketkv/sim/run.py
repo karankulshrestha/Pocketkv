@@ -8,6 +8,9 @@ Go (plan): adaptive cuts exposed stall by >= 20% vs the single best static
       --profile ~/pocketkv_traces/profile_q15b.json \
       --ssd-cool ~/pocketkv_traces/ssd_profile_windows_cool.json \
       --ssd-hot ~/pocketkv_traces/ssd_profile_windows_hot.json --out ~/pocketkv_traces/sim
+
+With --heads (from pocketkv.predict.train) the trained heads join as head:1M sources,
+replayed only on the traces the heads held out, and the summary adds head vs adaptive.
 """
 from __future__ import annotations
 
@@ -21,10 +24,20 @@ from multiprocessing import get_context
 
 import numpy as np
 
-from pocketkv.sim.policies import Adaptive, Static, static_options
+from pocketkv.sim.policies import MULTS, Adaptive, Static, static_options
 from pocketkv.sim.simulator import SSDModel, Source, Timeline, Trace, simulate
 
 TRACES: dict[int, list[Trace]] = {}  # context -> traces (inherited by forked workers)
+HEADS = False  # set when traces carry head_rank
+
+
+def held_out(meta: dict) -> list[str]:
+    """Trace file names the heads did not train on (repeats pocketkv.predict.train.split)."""
+    if "eval_traces" in meta:
+        return list(meta["eval_traces"])
+    names, h = meta["source_traces"], 0.2
+    order = np.random.default_rng(meta.get("seed", 0)).permutation(len(names))
+    return [names[i] for i in order[:max(1, int(round(len(names) * h)))]]
 
 
 def ssd_variants(cool: SSDModel, hot: SSDModel, native: SSDModel) -> dict[str, tuple[SSDModel, SSDModel | None]]:
@@ -44,6 +57,9 @@ def policy_specs() -> list[tuple]:
     specs += [("static", s) for s in static_options()]
     specs += [("static", Source("prev", t)) for t in ("1A", "2A", "4A")]
     specs += [("static", Source("oracle", t)) for t in ("2M", "4A")]
+    if HEADS:
+        from pocketkv.sim.heads import HEAD_TAP
+        specs += [("static", Source("head", HEAD_TAP, m)) for m in MULTS]
     return specs
 
 
@@ -110,6 +126,21 @@ def summarize(rows: list[dict]) -> str:
               f"oracle {orc_all.mean() / 1e3:.1f}",
               f"Oracle stall / on-demand stall (share of stall no prefetch timing can remove): "
               f"{np.median(orc_all / np.maximum(od_all, 1e-9)):.0%} median"]
+    heads = sorted({key[4] for key in mean if key[4].startswith("head:")})
+    if heads:
+        taps = [h.replace("head:", "tap:") for h in heads]  # same issue time and budget, untrained
+        lines += ["", "Trained heads (issued at 1M) vs the same tap untrained and vs adaptive, stall ms per step:", "",
+                  "| ctx | batch | quota | ssd | adaptive | " + " | ".join(taps + heads) + " | best head vs adaptive |",
+                  "|---|---|---|---|---|" + "---|" * (len(taps) + len(heads)) + "---|"]
+        beat = 0
+        for reg in regimes:
+            ad = st(reg, "adaptive")
+            hb = min(st(reg, h) for h in heads)
+            beat += hb < ad
+            vs = 1 - hb / ad if ad > 0 else 0.0
+            lines.append(f"| {reg[0]} | {reg[1]} | {reg[2]} | {reg[3]} | {ad / 1e3:.2f} | "
+                         + " | ".join(f"{st(reg, p) / 1e3:.2f}" for p in taps + heads) + f" | {vs:+.0%} |")
+        lines.append(f"\nRegimes where the best head beats adaptive: {beat} / {len(regimes)}")
     return "\n".join(lines)
 
 
@@ -132,6 +163,7 @@ def main(argv=None) -> None:
     ap.add_argument("--max-groups", type=int, default=3)
     ap.add_argument("--workers", type=int, default=1, help="use one CPU worker by default")
     ap.add_argument("--summarize-only", action="store_true", help="re-score <out>/sim_rows.json, no simulation")
+    ap.add_argument("--heads", help="trained heads JSON; replays only the traces it held out")
     args = ap.parse_args(argv)
     out = os.path.expanduser(args.out)
     if args.summarize_only:
@@ -140,13 +172,31 @@ def main(argv=None) -> None:
         print(text)
         return
 
+    global HEADS
     TRACES.clear()
-    for f in sorted(glob.glob(os.path.join(os.path.expanduser(args.traces), "*.npz"))):
+    paths = sorted(glob.glob(os.path.join(os.path.expanduser(args.traces), "*.npz")))
+    meta = {}
+    if args.heads:
+        from pocketkv.sim.heads import load_heads
+        meta = load_heads(os.path.expanduser(args.heads))[1]
+        keep = set(held_out(meta))
+        paths = [f for f in paths if os.path.basename(f) in keep]
+        print(f"heads for {meta.get('model')}: replaying {len(paths)} held-out traces {sorted(keep)}")
+    for f in paths:
         ctx = int(os.path.basename(f).rsplit("_", 2)[1])
         TRACES.setdefault(ctx, []).append(Trace.load(f))
     if not TRACES:
         ap.error("no .npz traces found, check --traces or POCKETKV_TRACES")
     prof = os.path.expanduser(args.profile)
+    models = {t.model for trs in TRACES.values() for t in trs} | {json.load(open(prof)).get("model", "")}
+    if len(models - {""}) > 1:
+        ap.error(f"traces and profile come from different models: {sorted(models)}")
+    if args.heads:
+        from pocketkv.sim.heads import attach
+        top_k = max(t.own_rank.shape[-1] for trs in TRACES.values() for t in trs)
+        for trs in TRACES.values():
+            attach(trs, os.path.expanduser(args.heads), keep=int(round(max(MULTS) * top_k)))
+        HEADS = True
     cool = SSDModel.fit(os.path.expanduser(args.ssd_cool), name="cool")
     hot = SSDModel.fit(os.path.expanduser(args.ssd_hot), name="hot")
     native = SSDModel(a_us=args.native_a_us, b_us=args.native_b_us, name="native")

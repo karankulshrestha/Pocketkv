@@ -16,6 +16,7 @@ policies differ only in stall time and SSD traffic (lossless by construction).
 from __future__ import annotations
 
 import json
+import os
 from collections import OrderedDict, defaultdict
 from dataclasses import dataclass, replace
 
@@ -125,6 +126,9 @@ class Trace:
     pred: np.ndarray  # [S, L, T, k']
     taps: list
     own: list  # [S][L] -> frozenset
+    model: str = ""
+    name: str = ""
+    head_rank: np.ndarray | None = None  # [S, L, n] trained-head ranking, -1 = none (see sim.heads)
 
     @classmethod
     def load(cls, path: str) -> "Trace":
@@ -133,24 +137,30 @@ class Trace:
         own = z["own"][:, :, 0].astype(np.int64)
         pred = z["pred"][:, :, :, 0].astype(np.int64)
         sets = [[frozenset(x for x in row.tolist() if x >= 0) for row in step] for step in own]
-        return cls(own, pred, meta["taps"], sets)
+        return cls(own, pred, meta["taps"], sets, str(meta.get("model", "")), os.path.basename(path))
 
 
 # ----------------------------------------------------------------------------- sources
 @dataclass(frozen=True)
 class Source:
-    kind: str  # "tap": training-free lookahead prediction; "prev": previous step's selection; "oracle"
-    tap: str  # "2M" issues after attention two layers earlier
-    mult: float = 1.0  # prefetch budget k' = mult * k (taps only)
+    kind: str  # "tap": training-free lookahead prediction; "head": trained re-ranking of the taps;
+    #            "prev": previous step's selection; "oracle"
+    tap: str  # "2M" issues after attention two layers earlier; a head issues at its latest tap
+    mult: float = 1.0  # prefetch budget k' = mult * k (taps and heads)
 
     @property
     def label(self) -> str:
-        return f"{self.kind}:{self.tap}" + (f"x{self.mult:g}" if self.kind == "tap" else "")
+        return f"{self.kind}:{self.tap}" + (f"x{self.mult:g}" if self.kind in ("tap", "head") else "")
 
 
 def source_blocks(src: Source, tr: Trace, s: int, layer: int, k: int, tapidx: dict) -> np.ndarray:
     if src.kind == "tap":
         b = tr.pred[s, layer, tapidx[src.tap], : int(round(src.mult * k))]
+        return b[b >= 0]
+    if src.kind == "head":
+        if tr.head_rank is None:
+            raise ValueError("head source needs traces with head_rank, see pocketkv.sim.heads")
+        b = tr.head_rank[s, layer, : int(round(src.mult * k))]
         return b[b >= 0]
     if src.kind == "prev":
         b = tr.own_rank[s - 1, layer]
@@ -203,7 +213,7 @@ def simulate(traces: list[Trace], tl: Timeline, ssd: SSDModel, quota_tokens: int
             src = policy.source(s, layer)
             if src is None:
                 continue
-            if src.kind == "tap" and tl.tap_time(src.tap, layer) is None:
+            if src.kind in ("tap", "head") and tl.tap_time(src.tap, layer) is None:
                 continue  # no source layer that far back: on-demand
             j = max(0, layer - int(src.tap[0]))
             srcs[layer] = src

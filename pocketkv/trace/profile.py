@@ -69,6 +69,7 @@ def profile_config(engine: MiniQwen2, batch: int, ctx: int, sparse_attn: bool, w
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", default="Qwen/Qwen2.5-1.5B-Instruct")
+    ap.add_argument("--load-in-4bit", action="store_true")
     ap.add_argument("--batches", nargs="+", type=int, default=[1, 2, 4, 8])
     ap.add_argument("--contexts", nargs="+", type=int, default=[8192, 16384, 32768])
     ap.add_argument("--attn", nargs="+", default=["sparse", "dense"], choices=["sparse", "dense"])
@@ -79,7 +80,8 @@ def main(argv=None) -> None:
     ap.add_argument("--out", required=True)
     args = ap.parse_args(argv)
 
-    engine = MiniQwen2(args.model, max_len=1024, sparse=SparseConfig(top_k=args.top_k))
+    engine = MiniQwen2(args.model, max_len=1024, sparse=SparseConfig(top_k=args.top_k),
+                       load_in_4bit=args.load_in_4bit)
     rows = []
     for b in args.batches:
         for ctx in args.contexts:
