@@ -20,6 +20,7 @@ import numpy as np
 import torch
 from transformers import AutoTokenizer
 
+from pocketkv.eval import longbench
 from pocketkv.eval.ruler import TASKS, make_sample, score
 from pocketkv.index.quest import SparseConfig
 from pocketkv.model.qwen2 import TAPS, MiniQwen2
@@ -67,6 +68,8 @@ def main(argv=None) -> None:
     ap.add_argument("--n-sink", type=int, default=4)
     ap.add_argument("--n-local", type=int, default=4)
     ap.add_argument("--haystack-file", default=None, help="natural-text haystack instead of RULER noise")
+    ap.add_argument("--longbench", default=None, help="LongBench v2 data.json: also record real prompts")
+    ap.add_argument("--longbench-samples", type=int, default=8, help="real prompts per context")
     ap.add_argument("--out", required=True, help="output directory (results.jsonl and traces)")
     args = ap.parse_args(argv)
 
@@ -79,31 +82,40 @@ def main(argv=None) -> None:
                        use_sparse_attention=args.attn == "sparse", load_in_4bit=args.load_in_4bit)
     eos = _eos_ids(engine, tok)
     results = open(os.path.join(out_dir, "results.jsonl"), "a", encoding="utf-8")
+    real = longbench.load(args.longbench) if args.longbench else []
 
-    for ctx in args.contexts:
+    def prompts(ctx):
         for task in args.tasks:
             for i in range(args.samples):
-                s = make_sample(task, tok, ctx, seed=args.seed * 100_000 + i, haystack=haystack)
-                ids = torch.tensor([s.prompt_ids], device=engine.device)
-                rec = TraceRecorder(args.k_pred) if args.record else None
-                torch.cuda.synchronize()
-                t0 = time.perf_counter()
-                new = engine.generate(ids, args.steps, eos, recorder=rec, ignore_eos=args.record)[0].tolist()
-                torch.cuda.synchronize()
-                secs = time.perf_counter() - t0
-                answer = new[: next((j for j, t in enumerate(new) if t in eos), len(new))]
-                text = tok.decode(answer)
-                row = dict(model=args.model, attn=args.attn, task=task, context=ctx, prompt_tokens=len(s.prompt_ids),
-                           sample=i, depth=round(s.depth, 3), score=score(s, text), answers=s.answers,
-                           output=text[:200], seconds=round(secs, 2), new_tokens=len(new), top_k=args.top_k)
-                results.write(json.dumps(row) + "\n")
-                results.flush()
-                print(f"[{args.attn}] {task:14s} ctx={ctx:6d} #{i} score={row['score']:.2f} "
-                      f"{secs:6.1f}s  {text[:60]!r}", flush=True)
-                if rec is not None:
-                    meta = dict(row, load_in_4bit=args.load_in_4bit, taps=list(TAPS), block_size=cfg.block_size, n_sink=cfg.n_sink,
-                                n_local=cfg.n_local, n_layers=engine.n_layers, k_pred=args.k_pred)
-                    rec.save(os.path.join(out_dir, f"{task}_{ctx}_{i}.npz"), meta)
+                yield task, i, make_sample(task, tok, ctx, seed=args.seed * 100_000 + i, haystack=haystack), None
+        if real:
+            for i, (it, s) in enumerate(longbench.samples(real, tok, ctx, args.longbench_samples, seed=args.seed)):
+                yield "longbench", i, s, it
+
+    for ctx in args.contexts:
+        for task, i, s, item in prompts(ctx):
+            ids = torch.tensor([s.prompt_ids], device=engine.device)
+            rec = TraceRecorder(args.k_pred) if args.record else None
+            torch.cuda.synchronize()
+            t0 = time.perf_counter()
+            new = engine.generate(ids, args.steps, eos, recorder=rec, ignore_eos=args.record)[0].tolist()
+            torch.cuda.synchronize()
+            secs = time.perf_counter() - t0
+            answer = new[: next((j for j, t in enumerate(new) if t in eos), len(new))]
+            text = tok.decode(answer)
+            row = dict(model=args.model, attn=args.attn, task=task, context=ctx, prompt_tokens=len(s.prompt_ids),
+                       sample=i, depth=round(s.depth, 3), answers=s.answers,
+                       score=longbench.score(s, text) if item else score(s, text),
+                       source=dict(id=item["_id"], domain=item["domain"]) if item else None,
+                       output=text[:200], seconds=round(secs, 2), new_tokens=len(new), top_k=args.top_k)
+            results.write(json.dumps(row) + "\n")
+            results.flush()
+            print(f"[{args.attn}] {task:14s} ctx={ctx:6d} #{i} score={row['score']:.2f} "
+                  f"{secs:6.1f}s  {text[:60]!r}", flush=True)
+            if rec is not None:
+                meta = dict(row, load_in_4bit=args.load_in_4bit, taps=list(TAPS), block_size=cfg.block_size,
+                            n_sink=cfg.n_sink, n_local=cfg.n_local, n_layers=engine.n_layers, k_pred=args.k_pred)
+                rec.save(os.path.join(out_dir, f"{task}_{ctx}_{i}.npz"), meta)
     results.close()
 
 
