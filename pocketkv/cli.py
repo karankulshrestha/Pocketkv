@@ -13,6 +13,10 @@ def add_block_arguments(parser):
     parser.add_argument("--coverage", type=float, help="target fraction of estimated block scores in adaptive mode")
 
 
+def add_model_arguments(parser):
+    parser.add_argument("--load-in-4bit", action="store_true", help="quantize the weights with bitsandbytes")
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] == ["simulate"]:
@@ -35,6 +39,7 @@ def main(argv=None):
         sub.add_argument("--context", type=int, default=8192)
         sub.add_argument("--quota", type=int, help="GPU history tokens per layer (default 2048, adaptive or verify 8192)")
         add_block_arguments(sub)
+        add_model_arguments(sub)
         sub.add_argument("--verify", action="store_true",
                          help="check every token against the full history on SSD (default quota 8192)")
         sub.add_argument("--max-new-tokens", type=int, default=64)
@@ -61,7 +66,8 @@ def main(argv=None):
         from pocketkv import PocketKV
         with PocketKV(args.model, max_context=args.context, cache_tokens=args.quota,
                       adaptive_blocks=args.adaptive_blocks, top_k=args.top_k, coverage=args.coverage, verify=args.verify,
-                      backend=args.backend, cache_dir=args.cache_dir, prefetch=args.prefetch) as model:
+                      backend=args.backend, cache_dir=args.cache_dir, prefetch=args.prefetch,
+                      load_in_4bit=args.load_in_4bit) as model:
             if args.command == "generate":
                 print(model.generate(prompt, args.max_new_tokens))
                 return

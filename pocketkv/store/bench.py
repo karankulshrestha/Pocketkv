@@ -19,7 +19,7 @@ import torch
 from transformers import AutoTokenizer
 
 from pocketkv import TAPS
-from pocketkv.cli import add_block_arguments
+from pocketkv.cli import add_block_arguments, add_model_arguments
 from pocketkv.eval.ruler import TASKS, make_sample, score
 from pocketkv.runtime import require_gpu
 from pocketkv.index.quest import SparseConfig
@@ -54,6 +54,7 @@ def main(argv=None) -> None:
     ap.add_argument("--steps", type=int, default=64)
     ap.add_argument("--quota", type=int, help="GPU history tokens per layer (default 4096, adaptive 8192)")
     add_block_arguments(ap)
+    add_model_arguments(ap)
     ap.add_argument("--task", default="niah_single", choices=TASKS)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--configs", nargs="+", default=DEFAULT_CONFIGS)
@@ -108,6 +109,7 @@ def run(args, kv_path: Path) -> None:
             hi_threads=args.hi_threads, lo_threads=args.lo_threads,
             backend=args.backend, prefetch_limit=args.prefetch_limit,
             fused=not args.torch_predictor, overwrite=args.overwrite,
+            load_in_4bit=args.load_in_4bit,
         )
         if not args.keep_cache:
             stack.callback(kv_path.unlink, missing_ok=True)
@@ -143,10 +145,10 @@ def run(args, kv_path: Path) -> None:
             row = dict(config=cfg, context=len(s.prompt_ids), batch=args.batch, quota=args.quota,
                        top_k=eng.sparse.top_k, min_blocks=eng.sparse.min_blocks,
                        coverage=eng.sparse.coverage if args.adaptive_blocks else None, **eng.block_stats(),
-                       gpu=torch.cuda.get_device_name(), torch=str(torch.__version__),
+                       gpu=torch.cuda.get_device_name(), dtype=str(eng.dtype), torch=str(torch.__version__),
                        context_target=args.context,
                        backend=args.backend if eng.offload else None, prefetch_limit=args.prefetch_limit,
-                       model=args.model, task=args.task, seed=args.seed, generated_tokens=args.steps,
+                       model=args.model, load_in_4bit=args.load_in_4bit, task=args.task, seed=args.seed, generated_tokens=args.steps,
                        hi_threads=args.hi_threads, lo_threads=args.lo_threads,
                        peak_allocated_mib=round(torch.cuda.max_memory_allocated() / 2**20, 2),
                        resident_mib=round(torch.cuda.memory_allocated() / 2**20, 2),

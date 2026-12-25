@@ -28,6 +28,7 @@ include = ["pocketkv*"]
 
 [project.optional-dependencies]
 cuda = ["cuda-bindings>=12.9,<13"]
+4bit = ["bitsandbytes>=0.49", "accelerate"]
 test = ["pytest"]
 plot = ["matplotlib"]
 

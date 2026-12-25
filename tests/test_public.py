@@ -7,6 +7,7 @@ import torch
 from pocketkv import PocketKV
 from pocketkv.cli import main
 from pocketkv.model.qwen2 import MiniQwen2
+from pocketkv.runtime import inference_dtype
 from pocketkv.store.bench import parse
 from pocketkv.trace.ssd_profile import ensure_file
 
@@ -49,6 +50,17 @@ def test_cli_protects_files_before_loading_weights(tmp_path):
     with pytest.raises(FileExistsError):
         ensure_file(path, 1)
     assert path.read_bytes() == b"unchanged"
+
+
+@pytest.mark.parametrize("capability,expected", [((7, 5), torch.float16), ((8, 0), torch.bfloat16)])
+def test_inference_dtype_uses_selected_gpu(monkeypatch, capability, expected):
+    def get_capability(device):
+        assert device == "cuda:1"
+        return capability
+
+    monkeypatch.setattr(torch.cuda, "get_device_capability", get_capability)
+    assert inference_dtype("cuda:1") == expected
+    assert inference_dtype("cpu") == torch.bfloat16
 
 
 def test_input_validation_without_cuda(monkeypatch):

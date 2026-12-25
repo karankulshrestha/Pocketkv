@@ -21,9 +21,9 @@ The trade-off was speed. If your whole cache already fits on the GPU, keep
 it there.
 
 > [!NOTE]
-> This research preview supports Qwen2-based models only. We’ve tested
-> **Qwen2.5-1.5B-Instruct**. Other full-attention Qwen2 checkpoints are
-> experimental. We plan to support more model families in future releases.
+> This research preview supports Qwen2 and Qwen3 text models. We’ve tested
+> **Qwen2.5-1.5B-Instruct**. Other full-attention checkpoints are
+> experimental, and we’ve only checked Qwen3 with a tiny random model. We plan to support more model families in future releases.
 
 ## See it in action
 
@@ -74,8 +74,9 @@ budgets cover block payloads only. Live inference uses the existing SSD engine.
 
 ## Run it locally
 
-You’ll need Python 3.11 or newer, an SSD and an NVIDIA GPU with native BF16
-support. The model weights still need to fit in VRAM. Inference requires
+You’ll need Python 3.11 or newer, an SSD and an NVIDIA CUDA GPU.
+PocketKV uses BF16 on Ampere and newer GPUs. The experimental FP16 path
+for older GPUs such as the T4 uses PyTorch for prefetch prediction. The model weights still need to fit in VRAM. Inference requires
 CUDA. You can run the [simulator](pocketkv/sim/) on a CPU.
 
 - **Windows** users need the MSVC x64 C++ build tools and Windows SDK.
@@ -95,7 +96,7 @@ python -m pip install -c constraints.txt .
 pocketkv doctor
 ```
 
-`pocketkv doctor` checks CUDA, BF16 support and free VRAM, then writes and
+`pocketkv doctor` reports the CUDA device, inference precision and free VRAM, then writes and
 reads a 4 KiB test file. It doesn’t download the model. If your shell can’t
 find `pocketkv`, try `python -m pocketkv doctor`.
 
@@ -125,6 +126,19 @@ Type `/reset` to clear the conversation or `/exit` to quit.
 By default, the prompt and answer share an 8,192-token limit. PocketKV
 reserves 2,048 tokens per layer for older blocks and reads them on demand.
 Use `--prefetch` to try reading blocks ahead of time.
+
+### Load the weights in 4-bit
+
+Larger models such as Qwen3-4B need about 8 GB in BF16. To quantize the
+weights while they load, install the extra and add `--load-in-4bit`. The KV
+cache stays in BF16. Quantized weights can change the model's answers.
+
+```sh
+python -m pip install -c constraints.txt ".[4bit]"
+pocketkv generate --model Qwen/Qwen3-4B-Instruct-2507 --load-in-4bit --prompt "Why is the sky blue?"
+```
+
+In Python, pass `load_in_4bit=True` to `from_pretrained()`.
 
 ### Try adaptive block budgets
 

@@ -56,7 +56,7 @@ def check(path, backend=DEFAULT_BACKEND, prefetch_limit=8):
     cache.prefetch, cache.acquire, cache._read = observe_prediction, observe_selection, observe_read
     hook = eng.lm_head.register_forward_hook(lambda module, args, out: logits.append(out.detach()))
     result = dict(model=model, gpu=torch.cuda.get_device_name(), torch=str(torch.__version__),
-                  transformers=transformers.__version__, prompt_tokens=ids.shape[1],
+                  dtype=str(eng.dtype), transformers=transformers.__version__, prompt_tokens=ids.shape[1],
                   backend=backend, prefetch_limit=prefetch_limit, runs={})
     try:
         for name in DEFAULT_CONFIGS:

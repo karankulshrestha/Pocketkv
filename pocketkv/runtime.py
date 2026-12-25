@@ -14,10 +14,15 @@ from pocketkv.store.native import DEFAULT_BACKEND, NATIVE_BACKEND
 def require_gpu():
     if not torch.cuda.is_available() or torch.version.cuda is None:
         raise RuntimeError("CUDA is unavailable. Check the NVIDIA driver and install a CUDA build of PyTorch.")
-    if not torch.cuda.is_bf16_supported(including_emulation=False):
-        raise RuntimeError("PocketKV needs native BF16 support. Select a compatible NVIDIA GPU.")
     if os.name != "nt" and not hasattr(os, "O_DIRECT"):
         raise RuntimeError("Use Windows, Linux or WSL2 with a filesystem supporting direct I/O.")
+
+
+def inference_dtype(device="cuda") -> torch.dtype:
+    """Use FP16 on pre-Ampere CUDA devices such as the T4."""
+    if torch.device(device).type == "cuda" and torch.cuda.get_device_capability(device)[0] < 8:
+        return torch.float16
+    return torch.bfloat16
 
 
 def doctor(directory: Path, backend: str = DEFAULT_BACKEND) -> bool:
@@ -29,7 +34,7 @@ def doctor(directory: Path, backend: str = DEFAULT_BACKEND) -> bool:
     try:
         require_gpu()
         free, total = torch.cuda.mem_get_info()
-        print(f"{torch.cuda.get_device_name()} | native BF16 | {free/2**30:.2f}/{total/2**30:.2f} GiB free")
+        print(f"{torch.cuda.get_device_name()} | {inference_dtype()} | {free/2**30:.2f}/{total/2**30:.2f} GiB free")
         if free < 4 * 2**30:
             print("Low free VRAM for the tested 1.5B model. Close GPU applications before generating.")
     except RuntimeError as exc:

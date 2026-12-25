@@ -1,6 +1,6 @@
 # Running PocketKV on your GPU
 
-Start with `pocketkv doctor`. It checks the current CUDA device and tests
+Start with `pocketkv doctor`. It reports the CUDA device and inference precision and tests
 one small SSD write and read without loading model weights. A pass confirms
 those operations work. Actual context capacity depends on the model, GPU,
 other applications, PyTorch kernels, storage and workload.
@@ -32,7 +32,7 @@ built into the CLI.
 | Symptom | What to try |
 | --- | --- |
 | CUDA unavailable | Run `nvidia-smi` and check `python -c "import torch; print(torch.__version__, torch.version.cuda)"`. Install a CUDA build in the same environment as the CLI. |
-| BF16 unavailable | Use a GPU with native BF16 support. On a multi-GPU machine select one with `CUDA_VISIBLE_DEVICES` before launching. |
+| FP16 on a T4 | Expected. Compare GPU and SSD modes at the same precision. Run `python -m analysis.verify` to check for nonfinite logits and output differences. |
 | Out of memory | Close competing GPU applications. Reduce context, generation length and batch. Use quota 2048, on-demand mode and a smaller prompt. Weights alone can exceed available memory. |
 | Windows compilation fails | Install MSVC x64 build tools, Windows SDK and Python headers. Reinstall with the constraints file. Run `python -m pocketkv.store.native` to see compiler output. |
 | Linux direct I/O fails | Try a local SSD directory supporting direct I/O. In WSL2 use Linux home instead of a mounted Windows drive. |

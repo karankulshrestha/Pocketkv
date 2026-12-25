@@ -23,7 +23,7 @@ class PocketKV:
 
     def __init__(self, model_id=DEFAULT_MODEL, *, max_context=8192, cache_tokens=None,
                  cache_dir=None, backend="auto", prefetch=False, adaptive_blocks=False,
-                 top_k=None, coverage=None, verify=False):
+                 top_k=None, coverage=None, verify=False, load_in_4bit=False):
         backend = DEFAULT_BACKEND if backend == "auto" else backend
         if backend not in (DEFAULT_BACKEND, NATIVE_BACKEND):
             raise ValueError(f"Unsupported backend for this OS. Try {DEFAULT_BACKEND}.")
@@ -40,7 +40,8 @@ class PocketKV:
         root = Path(cache_dir).expanduser() if cache_dir else Path.home()
         with ExitStack() as stack:
             tmp = stack.enter_context(TemporaryDirectory(prefix="pocketkv-", dir=root))
-            shared = dict(max_len=max_context, kv_path=str(Path(tmp) / "kv.bin"), backend=backend)
+            shared = dict(max_len=max_context, kv_path=str(Path(tmp) / "kv.bin"), backend=backend,
+                          load_in_4bit=load_in_4bit)
             if verify:
                 self.engine = VerifiedQwen2(model_id, draft_blocks=cache_tokens // 16, **shared)
             else:
@@ -57,7 +58,8 @@ class PocketKV:
     def generate_messages(self, messages, max_new_tokens: int = 64) -> str:
         if self.engine is None:
             raise RuntimeError("PocketKV is closed")
-        text = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        text = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True,
+                                                  enable_thinking=False)  # ignored by templates without it
         ids = self.tokenizer.encode(text, add_special_tokens=False)
         stop = self.engine.hf.generation_config.eos_token_id
         eos = list(stop) if isinstance(stop, (tuple, list)) else [stop]

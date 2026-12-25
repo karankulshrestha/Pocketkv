@@ -25,6 +25,8 @@ def test_offload_is_lossless_with_and_without_prefetch(tmp_path, backend):
                          quota_tokens=1024, backend=backend)
     ids = torch.tensor([s.prompt_ids], device="cuda")
     try:
+        if not torch.cuda.is_bf16_supported(including_emulation=False):
+            assert eng.dtype == torch.float16 and not eng.fused
         out = {}
         for name, off, pf in (("vram", False, None), ("ondemand", True, None), ("1A", True, ("1A", 1.0)),
                               ("2M", True, ("2M", 1.5))):
@@ -62,10 +64,10 @@ def test_compact_batch_crosses_sink_and_tail_boundaries(tmp_path):
             eng.offload = True
             eng.reset()
             out = eng.prefill(ids)
-            assert torch.equal(ref[0], out)
+            assert torch.isfinite(out).all() and torch.equal(ref[0], out)
             for expected in ref[1:]:
                 out = eng.decode(out.argmax(-1))
-                assert torch.equal(out, expected)
+                assert torch.isfinite(out).all() and torch.equal(out, expected)
             assert eng.k_cache[0].shape[2] == 48
             assert eng.cache.P == 2 * eng.n_layers * eng.batch
     finally:

@@ -58,7 +58,7 @@ def _build(tok, rng, n_tokens, haystack, inserts, instruction, question, answer_
             body.insert(int(depth * len(body)), text)
         user = f"{instruction}\n{''.join(body)}\n{question}"
         prompt = tok.apply_chat_template([{"role": "user", "content": user}], tokenize=False,
-                                         add_generation_prompt=True) + answer_prefix
+                                         add_generation_prompt=True, enable_thinking=False) + answer_prefix
         ids = tok.encode(prompt)
         if len(ids) <= n_tokens:
             return ids

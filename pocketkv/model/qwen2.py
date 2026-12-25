@@ -1,4 +1,4 @@
-"""Our own Qwen2 decode loop over Hugging Face weights.
+"""Our own Qwen2 and Qwen3 decode loop over Hugging Face weights.
 
 We reuse the HF modules (projections, norms, MLP, rotary table) but run the layer
 loop, KV cache, block index and attention ourselves, so each layer exposes:
@@ -17,6 +17,7 @@ from transformers import AutoModelForCausalLM
 
 from pocketkv import TAPS
 from pocketkv.index.quest import BlockIndex, SparseConfig, block_scores, rank_blocks, select_blocks, token_indices
+from pocketkv.runtime import inference_dtype
 from pocketkv.sparse.attention import dense_attention, sparse_decode_attention
 
 
@@ -42,15 +43,24 @@ def check_request(engine, input_ids: torch.Tensor, max_new_tokens: int) -> None:
 class MiniQwen2:
     def __init__(self, model_id: str = "Qwen/Qwen2.5-1.5B-Instruct", max_len: int = 33792,
                  batch: int = 1, sparse: SparseConfig | None = None, use_sparse_attention: bool = True,
-                 dtype: torch.dtype = torch.bfloat16, device: str = "cuda", prefill_chunk: int = 2048):
+                 dtype: torch.dtype | None = None, device: str = "cuda", prefill_chunk: int = 2048,
+                 load_in_4bit: bool = False):
         if batch < 1 or max_len < 2 or prefill_chunk < 1:
             raise ValueError("check batch, max_len and prefill_chunk")
         from transformers import AutoConfig
         config = AutoConfig.from_pretrained(model_id)
-        if config.model_type != "qwen2" or getattr(config, "use_sliding_window", False):
-            raise ValueError("PocketKV requires a full-attention Qwen2 checkpoint. Try Qwen/Qwen2.5-1.5B-Instruct.")
-        hf = AutoModelForCausalLM.from_pretrained(model_id, config=config, dtype=dtype, attn_implementation="sdpa")
-        self.hf = hf.to(device).eval()
+        if config.model_type not in ("qwen2", "qwen3") or getattr(config, "use_sliding_window", False):
+            raise ValueError("PocketKV requires a full-attention Qwen2 or Qwen3 checkpoint. Try Qwen/Qwen2.5-1.5B-Instruct.")
+        if dtype is None:
+            dtype = inference_dtype(device)
+        options = dict(config=config, dtype=dtype, attn_implementation="sdpa")
+        if load_in_4bit:
+            # Quantize while loading, so the full-size weights never have to fit on the GPU.
+            from transformers import BitsAndBytesConfig
+            options.update(device_map={"": device}, quantization_config=BitsAndBytesConfig(
+                load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=dtype))
+        hf = AutoModelForCausalLM.from_pretrained(model_id, **options)
+        self.hf = (hf if load_in_4bit else hf.to(device)).eval()
         cfg = hf.config
         m = hf.model
         self.embed, self.layers, self.norm = m.embed_tokens, m.layers, m.norm
@@ -118,14 +128,18 @@ class MiniQwen2:
 
     def _q(self, attn, x: torch.Tensor, cos, sin) -> torch.Tensor:
         B, T, _ = x.shape
-        q = attn.q_proj(x).view(B, T, self.n_heads, self.head_dim).transpose(1, 2)
-        return _rope(q, cos, sin)
+        q = attn.q_proj(x).view(B, T, self.n_heads, self.head_dim)
+        if hasattr(attn, "q_norm"):  # Qwen3 normalizes queries and keys per head
+            q = attn.q_norm(q)
+        return _rope(q.transpose(1, 2), cos, sin)
 
     def _qkv(self, attn, x: torch.Tensor, cos, sin):
         B, T, _ = x.shape
-        k = attn.k_proj(x).view(B, T, self.n_kv, self.head_dim).transpose(1, 2)
+        k = attn.k_proj(x).view(B, T, self.n_kv, self.head_dim)
+        if hasattr(attn, "k_norm"):
+            k = attn.k_norm(k)
         v = attn.v_proj(x).view(B, T, self.n_kv, self.head_dim).transpose(1, 2)
-        return self._q(attn, x, cos, sin), _rope(k, cos, sin), v
+        return self._q(attn, x, cos, sin), _rope(k.transpose(1, 2), cos, sin), v
 
     # ------------------------------------------------------------------ prefill
     def _prefill_layer(self, layer, h, kc, vc, start, end, cos, sin):

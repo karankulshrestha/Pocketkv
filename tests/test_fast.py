@@ -23,6 +23,8 @@ def test_auto_uses_controls_and_rejects_unreliable_layers(cost, expected):
 @pytest.mark.gpu
 @pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA required")
 def test_fused_scores_match_reference():
+    if not torch.cuda.is_bf16_supported(including_emulation=False):
+        pytest.skip("fused prediction requires native BF16")
     pytest.importorskip("cuda.bindings")
     torch.manual_seed(123)
     index = BlockIndex(2, 2, 1024, 128, 16, "cuda", torch.bfloat16)
