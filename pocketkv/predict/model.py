@@ -56,6 +56,21 @@ class Sample:
         return self.ids[self.member > 0.5]
 
 
+def mask_taps(pred: np.ndarray, taps, min_depth: int) -> np.ndarray:
+    """Copy of pred [..., T, k'] with taps shallower than min_depth layers back set to -1 (absent).
+
+    A head that only reads taps at least min_depth layers back can issue its prefetch at
+    the {min_depth}M point, earlier than a head that also waits for the 1A/1M taps.
+    """
+    if min_depth <= 1:
+        return pred
+    out = pred.copy()
+    for t, name in enumerate(taps):
+        if int(name[0]) < min_depth:
+            out[..., t, :] = -1
+    return out
+
+
 def rank_taps(pred_layer: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Per-tap rank position and presence for one (step, layer).
 

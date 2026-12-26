@@ -9,8 +9,9 @@ Go (plan): adaptive cuts exposed stall by >= 20% vs the single best static
       --ssd-cool ~/pocketkv_traces/ssd_profile_windows_cool.json \
       --ssd-hot ~/pocketkv_traces/ssd_profile_windows_hot.json --out ~/pocketkv_traces/sim
 
-With --heads (from pocketkv.predict.train) the trained heads join as head:1M sources,
-replayed only on the traces the heads held out, and the summary adds head vs adaptive.
+With --heads (one or more files from pocketkv.predict.train) the trained heads join as
+head:dM sources (d = the file's --min-depth), replayed only on the traces the heads held
+out, and the summary adds each head version vs the same tap untrained and vs adaptive.
 """
 from __future__ import annotations
 
@@ -24,11 +25,12 @@ from multiprocessing import get_context
 
 import numpy as np
 
-from pocketkv.sim.policies import MULTS, Adaptive, Static, static_options
+from pocketkv.sim.policies import Adaptive, Static, adaptive_options, static_options
 from pocketkv.sim.simulator import SSDModel, Source, Timeline, Trace, simulate
 
 TRACES: dict[int, list[Trace]] = {}  # context -> traces (inherited by forked workers)
-HEADS = False  # set when traces carry head_rank
+HEAD_TAPS: list[str] = []  # issue taps of the loaded heads files
+HEAD_MULTS = (1.0, 1.5)  # 2x over-fetch was a head's best budget only in a few 8192-token-quota regimes
 
 
 def held_out(meta: dict) -> list[str]:
@@ -57,14 +59,17 @@ def policy_specs() -> list[tuple]:
     specs += [("static", s) for s in static_options()]
     specs += [("static", Source("prev", t)) for t in ("1A", "2A", "4A")]
     specs += [("static", Source("oracle", t)) for t in ("2M", "4A")]
-    if HEADS:
-        from pocketkv.sim.heads import HEAD_TAP
-        specs += [("static", Source("head", HEAD_TAP, m)) for m in MULTS]
+    specs += [("static", Source("head", tap, m)) for tap in HEAD_TAPS for m in HEAD_MULTS]
+    if HEAD_TAPS:
+        specs.append(("adaptive+heads", None))
     return specs
 
 
 def make_policy(spec):
     kind, src = spec
+    if kind == "adaptive+heads":  # adaptive picks when and how much; trained heads are among its options
+        heads = [Source("head", tap, m) for tap in HEAD_TAPS for m in HEAD_MULTS]
+        return Adaptive(options=adaptive_options() + heads, name="adaptive+heads")
     return Adaptive() if kind == "adaptive" else Static(src)
 
 
@@ -128,19 +133,36 @@ def summarize(rows: list[dict]) -> str:
               f"{np.median(orc_all / np.maximum(od_all, 1e-9)):.0%} median"]
     heads = sorted({key[4] for key in mean if key[4].startswith("head:")})
     if heads:
-        taps = [h.replace("head:", "tap:") for h in heads]  # same issue time and budget, untrained
-        lines += ["", "Trained heads (issued at 1M) vs the same tap untrained and vs adaptive, stall ms per step:", "",
-                  "| ctx | batch | quota | ssd | adaptive | " + " | ".join(taps + heads) + " | best head vs adaptive |",
-                  "|---|---|---|---|---|" + "---|" * (len(taps) + len(heads)) + "---|"]
-        beat = 0
+        versions = sorted({h.split(":")[1].split("x")[0] for h in heads})  # issue taps, e.g. 1M, 2M
+        best = lambda reg, kind, v: min(st(reg, p) for p in mean_names if p.startswith(f"{kind}:{v}x"))  # noqa: E731
+        mean_names = sorted({key[4] for key in mean})
+        cols = [f"{kind}:{v} best" for v in versions for kind in ("tap", "head")]
+        lines += ["", "Trained heads vs the same tap untrained (best budget of each) and vs adaptive, "
+                  "stall ms per step. head:dM reads taps d+ layers back and issues at dM.", "",
+                  "| ctx | batch | quota | ssd | adaptive | " + " | ".join(cols) + " | best head vs adaptive |",
+                  "|---|---|---|---|---|" + "---|" * len(cols) + "---|"]
+        beat = {v: 0 for v in versions}
         for reg in regimes:
             ad = st(reg, "adaptive")
-            hb = min(st(reg, h) for h in heads)
-            beat += hb < ad
+            vals = [best(reg, kind, v) for v in versions for kind in ("tap", "head")]
+            hb = min(best(reg, "head", v) for v in versions)
+            for v in versions:
+                beat[v] += best(reg, "head", v) < ad
             vs = 1 - hb / ad if ad > 0 else 0.0
             lines.append(f"| {reg[0]} | {reg[1]} | {reg[2]} | {reg[3]} | {ad / 1e3:.2f} | "
-                         + " | ".join(f"{st(reg, p) / 1e3:.2f}" for p in taps + heads) + f" | {vs:+.0%} |")
-        lines.append(f"\nRegimes where the best head beats adaptive: {beat} / {len(regimes)}")
+                         + " | ".join(f"{x / 1e3:.2f}" for x in vals) + f" | {vs:+.0%} |")
+        lines += ["", f"Mean stall (ms): adaptive {ad_all.mean() / 1e3:.1f}, on-demand {od_all.mean() / 1e3:.1f}, "
+                  f"oracle {orc_all.mean() / 1e3:.1f}"]
+        if any(key[4] == "adaptive+heads" for key in mean):
+            ah = np.array([st(r, "adaptive+heads") for r in regimes])
+            lines.append(f"adaptive+heads (adaptive choosing among taps and heads): mean stall {ah.mean() / 1e3:.1f} ms; "
+                         f"beats adaptive in {(ah < ad_all).sum()} / {len(regimes)} regimes, "
+                         f"worse by >2% in {(ah > ad_all * 1.02).sum()}")
+        for v in versions:
+            hm = np.mean([best(r, "head", v) for r in regimes]) / 1e3
+            tm = np.mean([best(r, "tap", v) for r in regimes]) / 1e3
+            lines.append(f"head:{v}: mean stall {hm:.1f} ms (untrained tap:{v} {tm:.1f}); "
+                         f"beats adaptive in {beat[v]} / {len(regimes)} regimes")
     return "\n".join(lines)
 
 
@@ -163,7 +185,8 @@ def main(argv=None) -> None:
     ap.add_argument("--max-groups", type=int, default=3)
     ap.add_argument("--workers", type=int, default=1, help="use one CPU worker by default")
     ap.add_argument("--summarize-only", action="store_true", help="re-score <out>/sim_rows.json, no simulation")
-    ap.add_argument("--heads", help="trained heads JSON; replays only the traces it held out")
+    ap.add_argument("--heads", nargs="+", help="trained heads JSON files (one per --min-depth); "
+                    "replays only the traces they held out")
     args = ap.parse_args(argv)
     out = os.path.expanduser(args.out)
     if args.summarize_only:
@@ -172,16 +195,21 @@ def main(argv=None) -> None:
         print(text)
         return
 
-    global HEADS
     TRACES.clear()
+    HEAD_TAPS.clear()
     paths = sorted(glob.glob(os.path.join(os.path.expanduser(args.traces), "*.npz")))
-    meta = {}
     if args.heads:
         from pocketkv.sim.heads import load_heads
-        meta = load_heads(os.path.expanduser(args.heads))[1]
-        keep = set(held_out(meta))
+        metas = [load_heads(os.path.expanduser(h))[1] for h in args.heads]
+        sets = [set(held_out(m)) for m in metas]
+        if any(s != sets[0] for s in sets):
+            ap.error("the heads files held out different traces; train them with the same --seed and --holdout")
+        keep = sets[0]
+        missing = keep - {os.path.basename(f) for f in paths}
+        if missing:
+            ap.error(f"held-out traces missing from {args.traces}: {sorted(missing)}")
         paths = [f for f in paths if os.path.basename(f) in keep]
-        print(f"heads for {meta.get('model')}: replaying {len(paths)} held-out traces {sorted(keep)}")
+        print(f"heads for {metas[0].get('model')}: replaying {len(paths)} held-out traces", flush=True)
     for f in paths:
         ctx = int(os.path.basename(f).rsplit("_", 2)[1])
         TRACES.setdefault(ctx, []).append(Trace.load(f))
@@ -194,9 +222,16 @@ def main(argv=None) -> None:
     if args.heads:
         from pocketkv.sim.heads import attach
         top_k = max(t.own_rank.shape[-1] for trs in TRACES.values() for t in trs)
-        for trs in TRACES.values():
-            attach(trs, os.path.expanduser(args.heads), keep=int(round(max(MULTS) * top_k)))
-        HEADS = True
+        flat = [t for trs in TRACES.values() for t in trs]
+        pool = get_context("fork").Pool(args.workers) if args.workers > 1 and os.name != "nt" else None
+        try:
+            for h in args.heads:
+                HEAD_TAPS.append(attach(flat, os.path.expanduser(h), keep=int(round(max(HEAD_MULTS) * top_k)),
+                                        pool=pool))
+                print(f"scored {len(flat)} traces with {h} (issues at {HEAD_TAPS[-1]})", flush=True)
+        finally:
+            if pool is not None:
+                pool.close()
     cool = SSDModel.fit(os.path.expanduser(args.ssd_cool), name="cool")
     hot = SSDModel.fit(os.path.expanduser(args.ssd_hot), name="hot")
     native = SSDModel(a_us=args.native_a_us, b_us=args.native_b_us, name="native")

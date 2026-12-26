@@ -23,7 +23,7 @@ import time
 import numpy as np
 
 from pocketkv.predict.model import (BlockHead, HeadConfig, Sample, TAP_NAMES, build_samples,
-                                    recall_at, save_predictors)
+                                    mask_taps, recall_at, save_predictors)
 
 
 def load_traces(paths: list[str]) -> list[dict]:
@@ -121,6 +121,8 @@ def main(argv=None) -> None:
     ap.add_argument("--layers", nargs="*", type=int, help="subset of layers to train (default all)")
     ap.add_argument("--max-steps", type=int, help="decode steps per trace to use (default all)")
     ap.add_argument("--log-every", type=int, default=2)
+    ap.add_argument("--min-depth", type=int, default=1, choices=[1, 2, 3, 4],
+                    help="use only taps at least this many layers back, so prefetches can issue earlier")
     args = ap.parse_args(argv)
 
     if os.path.isfile(args.traces):
@@ -133,6 +135,8 @@ def main(argv=None) -> None:
     models = sorted({str(t["meta"].get("model")) for t in traces})
     if len(models) != 1:
         ap.error(f"traces come from more than one model: {models}; heads must be trained per model")
+    for t in traces:
+        t["pred"] = mask_taps(t["pred"], t["taps"], args.min_depth)
     n_layers = traces[0]["own"].shape[1]
     layers = args.layers if args.layers else list(range(n_layers))
     cfg = HeadConfig(args.hidden, args.depth, args.dropout)
@@ -158,7 +162,8 @@ def main(argv=None) -> None:
         summary = " ".join(f"{k}={v:.3f}" if isinstance(v, float) else f"{k}={v}" for k, v in row.items())
         print(f"layer {layer:3d}  {summary}", flush=True)
 
-    meta = dict(model=models[0], n_layers=n_layers, taps=list(TAP_NAMES), top_k=args.top_k, budget=args.budget, config=cfg.as_dict(),
+    meta = dict(model=models[0], n_layers=n_layers, taps=list(TAP_NAMES), min_depth=args.min_depth,
+                issue_tap=f"{args.min_depth}M", top_k=args.top_k, budget=args.budget, config=cfg.as_dict(),
                 epochs=args.epochs, lr=args.lr, batch=args.batch, seed=args.seed,
                 n_train_traces=len(train_set), n_eval_traces=len(eval_set),
                 eval_traces=[os.path.basename(t["path"]) for t in eval_set],

@@ -128,7 +128,7 @@ class Trace:
     own: list  # [S][L] -> frozenset
     model: str = ""
     name: str = ""
-    head_rank: np.ndarray | None = None  # [S, L, n] trained-head ranking, -1 = none (see sim.heads)
+    head_rank: dict | None = None  # issue tap -> [S, L, n] trained-head ranking, -1 = none (see sim.heads)
 
     @classmethod
     def load(cls, path: str) -> "Trace":
@@ -158,9 +158,9 @@ def source_blocks(src: Source, tr: Trace, s: int, layer: int, k: int, tapidx: di
         b = tr.pred[s, layer, tapidx[src.tap], : int(round(src.mult * k))]
         return b[b >= 0]
     if src.kind == "head":
-        if tr.head_rank is None:
-            raise ValueError("head source needs traces with head_rank, see pocketkv.sim.heads")
-        b = tr.head_rank[s, layer, : int(round(src.mult * k))]
+        if not tr.head_rank or src.tap not in tr.head_rank:
+            raise ValueError(f"head source {src.tap} needs traces with that head_rank, see pocketkv.sim.heads")
+        b = tr.head_rank[src.tap][s, layer, : int(round(src.mult * k))]
         return b[b >= 0]
     if src.kind == "prev":
         b = tr.own_rank[s - 1, layer]

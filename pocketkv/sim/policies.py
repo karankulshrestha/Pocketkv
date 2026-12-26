@@ -77,7 +77,10 @@ class Adaptive:
                 if o is None:
                     self.window[layer, i] = 0.0
                     continue
-                t = timeline.tap_time(o.tap, layer) if o.kind == "tap" else timeline.A[max(0, layer - int(o.tap[0]))]
+                if o.kind in ("tap", "head"):  # a head issues at its latest tap, like that tap
+                    t = timeline.tap_time(o.tap, layer)
+                else:
+                    t = timeline.A[max(0, layer - int(o.tap[0]))]
                 if t is not None:
                     self.window[layer, i] = timeline.S[layer] - t - timeline.sel_us
 
